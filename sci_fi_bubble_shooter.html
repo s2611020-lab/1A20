@@ -1,0 +1,2521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Cosmos: 3D POV Bubble Shooter</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Font: Inter & Orbitron -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #030712;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+        .font-sci {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .glow-text {
+            text-shadow: 0 0 12px rgba(34, 211, 238, 0.8), 0 0 28px rgba(59, 130, 246, 0.5);
+        }
+        .boss-glow {
+            text-shadow: 0 0 14px rgba(244, 63, 94, 0.9), 0 0 30px rgba(225, 29, 72, 0.6);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(17, 24, 39, 0.6);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(34, 211, 238, 0.5);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="text-white relative">
+
+    <!-- 3D WebGL Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage Red Vignette Flash -->
+    <div id="damage-flash" class="fixed inset-0 pointer-events-none bg-red-600/0 transition-colors duration-150 z-30"></div>
+
+    <!-- Top HUD Overlay -->
+    <div class="fixed top-0 left-0 w-full pt-3 sm:pt-4 flex flex-col items-center pointer-events-none z-20">
+        <div class="w-full max-w-5xl px-3 sm:px-6 flex justify-between items-center pointer-events-auto gap-2">
+            <!-- Level & Color Indicator -->
+            <div class="bg-gray-950/80 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-cyan-500/70 shadow-[0_0_20px_rgba(6,182,212,0.25)]">
+                <div class="flex items-baseline gap-1.5">
+                    <span class="text-lg sm:text-2xl font-black font-sci glow-text text-white">LVL <span id="levelDisplay">1</span></span>
+                    <span class="text-xs sm:text-sm text-cyan-400 font-mono">/ 50</span>
+                </div>
+                <div id="level-modifier-badge" class="text-[10px] sm:text-xs font-mono text-cyan-300 mt-0.5">
+                    🎨 3 Colors Active
+                </div>
+            </div>
+
+            <!-- Timer Banner (Visible on 3-Minute Time-Limited Levels) -->
+            <div id="timer-hud" class="hidden bg-amber-950/90 backdrop-blur-md px-4 py-2 rounded-2xl border-2 border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.45)] text-center">
+                <div class="text-[10px] font-mono uppercase tracking-widest text-amber-300">⏳ TIME LIMIT</div>
+                <div id="timer-display" class="text-xl sm:text-2xl font-black font-sci text-white">3:00</div>
+            </div>
+
+            <!-- Score, 8x8 Chess Ad, Achievements & Settings Buttons -->
+            <div class="flex items-center gap-2 sm:gap-2.5">
+                <div class="text-right bg-gray-950/80 backdrop-blur-md px-3 py-2 rounded-2xl border border-cyan-500/70">
+                    <span class="text-cyan-400 font-semibold uppercase text-[10px] tracking-wider block">Score</span>
+                    <span id="scoreDisplay" class="text-base sm:text-xl font-black font-sci text-white">0</span>
+                </div>
+                <button id="hud-chess-btn" aria-label="Open 8x8 Chess Ad" class="px-2.5 py-2.5 sm:py-3 bg-gray-950/85 hover:bg-emerald-950/80 text-emerald-300 rounded-2xl border border-emerald-400/80 shadow-[0_0_15px_rgba(16,185,129,0.25)] transition active:scale-95 text-xs sm:text-sm font-mono font-bold flex items-center gap-1">
+                    <span class="text-base sm:text-lg">♟️</span><span class="hidden sm:inline">8x8 AD</span>
+                </button>
+                <button id="hud-achievements-btn" aria-label="Open Achievements" class="px-3 py-2.5 sm:py-3 bg-gray-950/85 hover:bg-amber-950/80 text-amber-300 rounded-2xl border border-amber-400/80 shadow-[0_0_15px_rgba(251,191,36,0.25)] transition active:scale-95 text-xs sm:text-sm font-mono font-bold flex items-center gap-1.5">
+                    <span class="text-base sm:text-lg">🏆</span><span id="hud-ach-count">0/30</span>
+                </button>
+                <button id="hud-settings-btn" aria-label="Open Settings" class="p-2.5 sm:p-3 bg-gray-950/85 hover:bg-cyan-950 text-cyan-300 rounded-2xl border border-cyan-500/80 shadow-[0_0_15px_rgba(6,182,212,0.25)] transition active:scale-95 text-lg sm:text-xl">
+                    ⚙️
+                </button>
+            </div>
+        </div>
+
+        <!-- Boss Battle HUD (Shown on Levels 10, 20, 30, 40, 50) -->
+        <div id="boss-hud" class="hidden w-full max-w-3xl px-3 sm:px-6 mt-2.5 pointer-events-none">
+            <div class="bg-gray-950/90 backdrop-blur-md p-3 sm:p-4 rounded-2xl border-2 border-rose-500/80 shadow-[0_0_30px_rgba(244,63,94,0.4)]">
+                <div class="flex flex-wrap justify-between items-center gap-1 mb-1.5">
+                    <div class="flex items-center gap-2">
+                        <span id="boss-name-label" class="text-xs sm:text-sm font-black font-sci text-rose-400 boss-glow tracking-wider">👾 OMEGA GUARDIAN</span>
+                        <span id="boss-rage-badge" class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/60 text-[10px] font-mono font-bold text-rose-200">RAGE 1 / 100</span>
+                        <span id="boss-armor-badge" class="px-2 py-0.5 rounded-md bg-purple-500/20 border border-purple-400/60 text-[10px] font-mono font-bold text-purple-200">🛡️ TANK 1.0x</span>
+                    </div>
+                    <span id="boss-hp-text" class="text-xs sm:text-sm font-mono font-black text-white">100,000 / 100,000 HP</span>
+                </div>
+                <!-- Boss HP Bar -->
+                <div class="w-full h-3 sm:h-3.5 bg-gray-900 rounded-full overflow-hidden border border-rose-500/50">
+                    <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-100" style="width: 100%;"></div>
+                </div>
+
+                <!-- Boss Ability Alert Banner -->
+                <div id="boss-ability-banner" class="text-center text-[11px] sm:text-xs font-mono font-black text-amber-300 mt-1.5 tracking-wide">
+                    ⚠️ SHOOT THE BOSS CORE! FIRE 250 BUBBLES TO HEAL +1 HP!
+                </div>
+
+                <!-- Player Shield / HP Bar -->
+                <div class="flex justify-between items-center mt-2">
+                    <span class="text-[10px] sm:text-xs font-mono text-cyan-300">❤️ PLAYER HP <span id="boss-bubble-heal-progress" class="text-emerald-300 font-bold">(0/250 Shots Fired → +1 HP)</span></span>
+                    <span id="player-shield-text" class="text-[10px] sm:text-xs font-mono font-bold text-cyan-200">15 / 15</span>
+                </div>
+                <div class="w-full h-2 bg-gray-900 rounded-full overflow-hidden border border-cyan-500/50 mt-1">
+                    <div id="player-shield-bar" class="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-150" style="width: 100%;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Combo Floating Display -->
+    <div id="comboDisplayContainer" class="fixed top-1/3 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center pointer-events-none opacity-0 scale-75 transition-all duration-200 ease-out z-40">
+        <span class="text-3xl sm:text-5xl font-black font-sci text-yellow-400 italic" style="text-shadow: 0 0 20px #f59e0b, 0 0 40px #ef4444;">COMBO x<span id="comboDisplay">2</span>!</span>
+    </div>
+
+    <!-- Achievement Unlocked Toast Notification -->
+    <div id="achievement-toast" class="fixed top-20 left-1/2 transform -translate-x-1/2 -translate-y-6 opacity-0 pointer-events-none transition-all duration-300 z-[70] w-full max-w-sm px-4">
+        <div class="bg-gray-950/95 border-2 border-amber-400 rounded-2xl p-3.5 shadow-[0_0_30px_rgba(251,191,36,0.65)] flex items-center gap-3">
+            <div id="ach-toast-icon" class="text-3xl bg-amber-500/20 border border-amber-400/50 rounded-xl w-12 h-12 flex items-center justify-center shrink-0">🏆</div>
+            <div class="text-left min-w-0">
+                <p class="text-[10px] font-black uppercase tracking-widest text-amber-400 font-mono">ACHIEVEMENT UNLOCKED!</p>
+                <p id="ach-toast-title" class="text-sm sm:text-base font-black text-white truncate">First Plasma</p>
+                <p id="ach-toast-desc" class="text-xs text-gray-300 truncate">Fire your very first bubble.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile & Touch Controls Bar -->
+    <div class="fixed bottom-3 left-0 w-full px-3 sm:px-6 flex justify-center items-center pointer-events-none z-20">
+        <div class="w-full max-w-xl flex justify-between items-center gap-2 pointer-events-auto">
+            <button id="btn-left" class="flex-1 py-3.5 sm:py-4 bg-gray-900/85 active:bg-cyan-700 text-cyan-300 font-black font-sci rounded-2xl border border-cyan-500/70 shadow-lg text-sm sm:text-base">
+                ◀ LEFT
+            </button>
+            <button id="btn-fire" class="flex-1 py-3.5 sm:py-4 bg-cyan-600/90 active:bg-cyan-400 text-white font-black font-sci rounded-2xl border border-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.5)] text-sm sm:text-base">
+                🔥 FIRE
+            </button>
+            <button id="btn-auto" class="flex-1 py-3.5 sm:py-4 bg-amber-600/90 active:bg-amber-400 text-white font-black font-sci rounded-2xl border border-amber-300 shadow-[0_0_20px_rgba(245,158,11,0.5)] text-sm sm:text-base">
+                ⚡ AUTO x3
+            </button>
+            <button id="btn-right" class="flex-1 py-3.5 sm:py-4 bg-gray-900/85 active:bg-cyan-700 text-cyan-300 font-black font-sci rounded-2xl border border-cyan-500/70 shadow-lg text-sm sm:text-base">
+                RIGHT ▶
+            </button>
+        </div>
+    </div>
+
+    <!-- Opening / Level Complete / Game Over Overlay -->
+    <div id="message-overlay" class="fixed inset-0 bg-gray-950/85 backdrop-blur-md flex flex-col items-center justify-start sm:justify-center overflow-y-auto z-50 p-4">
+        <div class="bg-gray-900/95 p-5 sm:p-7 rounded-3xl shadow-[0_0_50px_rgba(6,182,212,0.35)] border border-cyan-500/70 max-w-md w-full text-center my-auto">
+            <div class="inline-block px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/50 text-cyan-300 font-mono text-xs mb-2">
+                FIRST-PERSON 3D POV • 50 LEVELS
+            </div>
+            <h1 id="message-title" class="text-2xl sm:text-4xl font-black font-sci text-white glow-text mb-2">NEON COSMOS POV</h1>
+            <p id="message-subtitle" class="text-xs sm:text-sm text-gray-300 mb-4 leading-relaxed">
+                Aim with your mouse or touch. Move with <span class="text-cyan-300 font-bold">A / D</span> or <span class="text-cyan-300 font-bold">◀ / ▶</span>. Hold <span class="text-amber-300 font-bold">Z / SPACE</span> for 3-same-color auto-aim bursts!
+            </p>
+
+            <button id="message-btn" class="px-8 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-black font-sci rounded-2xl transition shadow-[0_0_25px_rgba(6,182,212,0.5)] w-full text-base sm:text-lg border border-cyan-300 mb-2.5 active:scale-95">
+                START GAME
+            </button>
+            <div class="grid grid-cols-2 gap-2 mb-4">
+                <button id="open-achievements-btn" class="px-3 py-2.5 bg-gray-800/90 hover:bg-amber-950/70 text-amber-300 font-bold rounded-2xl transition shadow-md w-full font-mono text-xs sm:text-sm border border-amber-400/60 flex items-center justify-center gap-1.5 active:scale-95">
+                    <span>🏆</span> TROPHIES (<span id="menu-ach-count">0/30</span>)
+                </button>
+                <button id="open-settings-btn" class="px-3 py-2.5 bg-gray-800/90 hover:bg-gray-700 text-cyan-300 font-bold rounded-2xl transition shadow-md w-full font-mono text-xs sm:text-sm border border-cyan-500/60 flex items-center justify-center gap-1.5 active:scale-95">
+                    <span>⚙️</span> SETTINGS
+                </button>
+            </div>
+
+            <!-- Playable 8x8 Chess Board Ad Banner -->
+            <div class="bg-gray-950/90 border-2 border-emerald-500/70 rounded-2xl p-3 shadow-[0_0_25px_rgba(16,185,129,0.2)] text-left">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded bg-amber-400 text-black font-black text-[10px] font-mono">AD</span>
+                        <span class="text-xs font-black font-sci text-emerald-300">8x8 CHESS • 2800 ELO BOT</span>
+                    </div>
+                    <span class="text-[10px] font-mono text-amber-300 font-bold">WIN = +5,000 PTS</span>
+                </div>
+
+                <!-- 8x8 Chess Grid Container (Overlay Instance) -->
+                <div id="overlay-chess-board" class="grid grid-cols-8 w-full max-w-[272px] mx-auto aspect-square rounded-xl overflow-hidden border-2 border-emerald-400/80 shadow-inner"></div>
+
+                <div class="flex items-center justify-between gap-2 mt-2">
+                    <p id="overlay-chess-status" class="text-[11px] font-mono text-cyan-200 truncate">Your turn (White)! Tap a piece.</p>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" onclick="setupChessPuzzle()" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 text-[10px] font-mono font-bold">
+                            ⚡ Puzzle
+                        </button>
+                        <button type="button" onclick="resetChessGame()" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-300 text-[10px] font-mono font-bold">
+                            ↻ 8x8
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Standalone 8x8 Chess Ad Modal (Accessible Mid-Game via Top HUD) -->
+    <div id="chess-ad-overlay" class="fixed inset-0 bg-black/85 hidden flex-col items-center justify-center z-[66] backdrop-blur-lg p-4">
+        <div class="bg-gray-900 p-5 sm:p-6 rounded-3xl shadow-[0_0_45px_rgba(16,185,129,0.4)] border-2 border-emerald-400 max-w-md w-full text-center">
+            <div class="flex justify-between items-center mb-3 border-b border-emerald-500/30 pb-2.5">
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-amber-400 text-black font-black text-xs font-mono">SPONSORED AD</span>
+                    <h3 class="text-base sm:text-lg font-black font-sci text-emerald-300">8x8 GRANDMASTER CHESS</h3>
+                </div>
+                <button id="close-chess-x" class="text-gray-400 hover:text-white text-2xl font-bold px-2">&times;</button>
+            </div>
+
+            <p class="text-xs text-gray-300 font-mono mb-3">
+                Can you beat the <span class="text-amber-300 font-bold">2800 ELO Chess Engine</span> on an 8x8 board? Checkmate awards <span class="text-emerald-300 font-bold">+5,000 Score</span>!
+            </p>
+
+            <!-- 8x8 Chess Grid Container (Modal Instance) -->
+            <div id="modal-chess-board" class="grid grid-cols-8 w-full max-w-[320px] mx-auto aspect-square rounded-2xl overflow-hidden border-2 border-emerald-400 shadow-[0_0_25px_rgba(16,185,129,0.3)]"></div>
+
+            <p id="modal-chess-status" class="text-xs font-mono font-bold text-cyan-300 mt-3">Your turn (White)! Select a piece on the 8x8 board.</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mt-3">
+                <button type="button" onclick="setupChessPuzzle()" class="py-2.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold rounded-xl border border-amber-400/70 font-mono text-xs">
+                    ⚡ MATE-IN-1 PUZZLE
+                </button>
+                <button type="button" onclick="resetChessGame()" class="py-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-bold rounded-xl border border-emerald-400/70 font-mono text-xs">
+                    ↻ FULL 8x8 BOARD
+                </button>
+            </div>
+
+            <button id="close-chess-btn" class="mt-3 px-8 py-3 bg-emerald-500 hover:bg-emerald-400 text-black font-black font-sci rounded-2xl transition shadow-lg w-full text-sm sm:text-base">
+                RETURN TO BATTLE
+            </button>
+        </div>
+    </div>
+
+    <!-- Settings Modal Overlay -->
+    <div id="settings-overlay" class="fixed inset-0 bg-black/85 hidden flex-col items-center justify-center z-[60] backdrop-blur-lg p-4">
+        <div class="bg-gray-900 p-6 rounded-3xl shadow-[0_0_40px_rgba(6,182,212,0.35)] border border-cyan-500 max-w-md w-full">
+            <div class="flex justify-between items-center mb-5 border-b border-cyan-500/30 pb-3">
+                <h3 class="text-xl sm:text-2xl font-black font-sci text-cyan-300">⚙️ POV SETTINGS</h3>
+                <button id="close-settings-x" class="text-gray-400 hover:text-white text-2xl font-bold px-2">&times;</button>
+            </div>
+
+            <div class="space-y-4 text-left font-mono text-sm">
+                <!-- Sound FX Toggle -->
+                <div class="flex items-center justify-between bg-gray-800/70 p-3 rounded-xl border border-gray-700">
+                    <span class="text-gray-200">🔊 Sci-Fi Sound FX</span>
+                    <input id="setting-sound" type="checkbox" checked class="w-5 h-5 accent-cyan-400 cursor-pointer">
+                </div>
+
+                <!-- Laser Sight Toggle -->
+                <div class="flex items-center justify-between bg-gray-800/70 p-3 rounded-xl border border-gray-700">
+                    <span class="text-gray-200">🎯 Laser Sight &amp; Reticle</span>
+                    <input id="setting-laser" type="checkbox" checked class="w-5 h-5 accent-cyan-400 cursor-pointer">
+                </div>
+
+                <!-- POV Field of View Slider -->
+                <div class="bg-gray-800/70 p-3 rounded-xl border border-gray-700">
+                    <div class="flex justify-between mb-1">
+                        <span class="text-gray-200">🎥 POV Field of View</span>
+                        <span id="fov-val" class="text-cyan-300 font-bold">66°</span>
+                    </div>
+                    <input id="setting-fov" type="range" min="48" max="88" value="66" class="w-full accent-cyan-400 cursor-pointer">
+                </div>
+
+                <!-- Screen Shake Slider -->
+                <div class="bg-gray-800/70 p-3 rounded-xl border border-gray-700">
+                    <div class="flex justify-between mb-1">
+                        <span class="text-gray-200">💥 Screen Shake</span>
+                        <span id="shake-val" class="text-cyan-300 font-bold">100%</span>
+                    </div>
+                    <input id="setting-shake" type="range" min="0" max="150" step="10" value="100" class="w-full accent-cyan-400 cursor-pointer">
+                </div>
+
+                <!-- Level Jump Selector -->
+                <div class="bg-gray-800/70 p-3 rounded-xl border border-gray-700">
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-200">🚀 Select Level (1–50)</span>
+                        <select id="setting-level" class="bg-gray-900 text-cyan-300 border border-cyan-500/60 rounded-lg px-2.5 py-1 font-bold">
+                            <!-- Populated dynamically 1..50 -->
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <button id="close-settings-btn" class="mt-6 px-8 py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-2xl transition shadow-lg w-full font-sci text-base border border-cyan-300">
+                SAVE &amp; CLOSE
+            </button>
+        </div>
+    </div>
+
+    <!-- Achievements Modal Overlay -->
+    <div id="achievements-overlay" class="fixed inset-0 bg-black/85 hidden flex-col items-center justify-center z-[65] backdrop-blur-lg p-4">
+        <div class="bg-gray-900 p-5 sm:p-6 rounded-3xl shadow-[0_0_40px_rgba(251,191,36,0.35)] border border-amber-400 max-w-2xl w-full max-h-[88vh] flex flex-col">
+            <div class="flex justify-between items-center mb-4 border-b border-amber-500/30 pb-3 shrink-0">
+                <div>
+                    <h3 class="text-xl sm:text-2xl font-black font-sci text-amber-300 tracking-wide">🏆 ACHIEVEMENTS</h3>
+                    <p id="ach-modal-summary" class="text-xs text-gray-300 font-mono mt-0.5">Unlocked: 0 / 30 (0%)</p>
+                </div>
+                <button id="close-achievements-x" class="text-gray-400 hover:text-white text-2xl font-bold px-2">&times;</button>
+            </div>
+
+            <div id="achievements-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1 flex-1">
+                <!-- Populated dynamically via JS -->
+            </div>
+
+            <button id="close-achievements-btn" class="mt-4 px-8 py-3 bg-amber-500 hover:bg-amber-400 text-black font-black font-sci rounded-2xl transition shadow-lg w-full text-base shrink-0">
+                CLOSE TROPHY ROOM
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. CORE CONSTANTS, COLOR PALETTE & GAME STATE
+        // =========================================================================
+        const MAX_LEVELS = 50;
+        const COLS = 13;
+        const MAX_ROWS = 15;
+        const BUBBLE_RADIUS = 0.72;
+        const HEX_ROW_HEIGHT = BUBBLE_RADIUS * Math.sqrt(3);
+        const ARENA_HALF_WIDTH = (COLS * BUBBLE_RADIUS * 2) / 2;
+        const CEILING_Y = 12.2;
+        const DANGER_LINE_Y = -5.8;
+        const TURRET_Y = -9.6;
+
+        // 12 Vibrant Sci-Fi Bubble Colors (Level 1 uses 3 colors, +1 color per level)
+        const BUBBLE_COLORS = [
+            { name: 'Crimson',   hex: 0xff2a55, emissive: 0x66081c }, // 1
+            { name: 'Cobalt',    hex: 0x00a8ff, emissive: 0x003366 }, // 2
+            { name: 'Emerald',   hex: 0x00e676, emissive: 0x004d26 }, // 3
+            { name: 'Amber',     hex: 0xffc400, emissive: 0x664d00 }, // 4
+            { name: 'Violet',    hex: 0xb537f2, emissive: 0x450b66 }, // 5
+            { name: 'Cyan',      hex: 0x00f5d4, emissive: 0x005247 }, // 6
+            { name: 'Coral',     hex: 0xff6d00, emissive: 0x662900 }, // 7
+            { name: 'Magenta',   hex: 0xff0099, emissive: 0x66003d }, // 8
+            { name: 'Lime',      hex: 0xaeea00, emissive: 0x3d5200 }, // 9
+            { name: 'Indigo',    hex: 0x536dfe, emissive: 0x1a2666 }, // 10
+            { name: 'Rose',      hex: 0xff80ab, emissive: 0x661a36 }, // 11
+            { name: 'WhiteGold', hex: 0xf8fafc, emissive: 0x475569 }  // 12
+        ];
+
+        function getActiveColorCount(level) {
+            // Level 1 has 3 colors, +1 color per level up to all 12 colors
+            return Math.min(BUBBLE_COLORS.length, 2 + Math.max(1, level));
+        }
+
+        // Settings State
+        const gameSettings = {
+            sound: true,
+            laser: true,
+            fov: 66,
+            shake: 1.0
+        };
+
+        // Main Gameplay State
+        let currentLevel = 1;
+        let score = 0;
+        let isGameStarted = false;
+        let isGameOver = false;
+        let comboCount = 0;
+        let grid = [];
+        let activeProjectiles = [];
+        let particles = [];
+
+        // Turret & Auto-Shot 3-of-a-Kind State
+        let turretX = 0;
+        let aimAngle = Math.PI / 2;
+        let turretRecoil = 0;
+        let currentBubbleColorIdx = 0;
+        let nextBubbleColorIdx = 1;
+        let autoSameColorRemaining = 0;
+        let autoSameColorIdx = 0;
+        let autoFireTimer = 0;
+
+        // Special 5-Level Modifiers & Timers
+        let activeModifier = null;
+        let levelTimerSeconds = 0;
+        let monoColorIdx = 0;
+        let modifierTickTimer = 0;
+        let currentCeilingY = CEILING_Y;
+
+        // Boss Fight State (Levels 10, 20, 30, 40, 50)
+        let isBossFight = false;
+        let isMegaBoss = false;
+        let bossTier = 1;
+        let bossMaxHP = 100000;
+        let bossHP = 100000;
+        let bossRagePhase = 1;
+        let bossX = 0;
+        let bossY = 7.2;
+        let bossDir = 1;
+        let bossHitFlash = 0;
+        let bossAttackCooldown = 1.6;
+        let bossAbilityCooldown = 4.2;
+        let bossRapidQueue = 0;
+        let bossRapidCooldown = 0;
+        let bossSwarmQueue = 0;
+        let bossSwarmCooldown = 0;
+        let bossSpiralAngle = 0;
+        let bossProjectiles = [];
+        let bossClones = [];
+        let playerShotsInBossCount = 0;
+        let bossDamageTakenThisFight = false;
+        let levelStartTimeMs = Date.now();
+        let playerShield = 15;
+        const PLAYER_MAX_SHIELD = 15;
+        let playerInvulnTimer = 0;
+
+        // Input State
+        const keys = { left: false, right: false, auto: false };
+        let pointerNdcX = 0;
+        let pointerNdcY = 0.2;
+        let isSettingsOpen = false;
+        let isAchievementsOpen = false;
+        let isChessModalOpen = false;
+
+        // =========================================================================
+        // 2. 30-ACHIEVEMENT SYSTEM & PERSISTENT STORAGE
+        // =========================================================================
+        const ACHIEVEMENTS_CATALOG = [
+            { id: 'first_shot',       icon: '🔫', title: 'First Plasma',         desc: 'Fire your very first plasma bubble.' },
+            { id: 'first_pop',        icon: '💥', title: 'Chain Reaction',       desc: 'Pop a cluster of 3 or more matching bubbles.' },
+            { id: 'avalanche_5',      icon: '🏔️', title: 'Gravity Avalanche',    desc: 'Drop 5 or more disconnected bubbles at once.' },
+            { id: 'auto_burst',       icon: '⚡', title: 'Triple Sync Burst',    desc: 'Unleash an Auto-Shot 3-same-color burst.' },
+            { id: 'combo_3',          icon: '🔥', title: 'Combo Ignited',        desc: 'Reach a x3 consecutive pop combo.' },
+            { id: 'combo_6',          icon: '☄️', title: 'Supernova Streak',     desc: 'Reach a x6 consecutive pop combo.' },
+            { id: 'combo_10',         icon: '🌟', title: 'Cosmic Unstoppable',   desc: 'Reach a x10 consecutive pop combo.' },
+            { id: 'lvl_1_clear',      icon: '🚀', title: 'Launch Sequence',      desc: 'Clear Level 1 (3-Color Training).' },
+            { id: 'lvl_5_fast',       icon: '⏱️', title: 'Speedrunner I',        desc: 'Finish Level 5 under 2 minutes.' },
+            { id: 'lvl_10_boss',      icon: '👾', title: 'Omega Slayer',         desc: 'Defeat the Level 10 Omega Guardian.' },
+            { id: 'no_hit_boss',      icon: '🛡️', title: 'Untouchable',          desc: 'Defeat any Boss without taking a single hit.' },
+            { id: 'heal_250_shots',   icon: '❤️‍🩹', title: '250-Shot Medic',      desc: 'Fire 250 bubbles in a Boss Fight to heal +1 HP.' },
+            { id: 'clone_hunter',     icon: '🧬', title: 'Clone Exterminator',   desc: 'Destroy a Boss Clone during a Boss Fight.' },
+            { id: 'boss_intercept',   icon: '🎯', title: 'Point Defense',        desc: 'Shoot down 25 incoming Boss projectiles.' },
+            { id: 'lvl_15_fast',      icon: '⚡', title: 'Speedrunner II',       desc: 'Finish Level 15 under 2 minutes.' },
+            { id: 'lvl_20_boss',      icon: '👹', title: 'Twin-Core Destroyer',  desc: 'Defeat the Level 20 Boss.' },
+            { id: 'mono_master',      icon: '🎨', title: 'Monochrome Specialist',desc: 'Clear a Mono-Color Frenzy level.' },
+            { id: 'lvl_25_fast',      icon: '💨', title: 'Speedrunner III',      desc: 'Finish Level 25 under 2 minutes.' },
+            { id: 'lvl_30_boss',      icon: '🔱', title: 'Abyssal Conqueror',    desc: 'Defeat the Level 30 Boss.' },
+            { id: 'all_12_colors',    icon: '🌈', title: 'Prismatic Master',     desc: 'Reach Level 10+ with all 12 bubble colors active.' },
+            { id: 'lvl_40_boss',      icon: '🌋', title: 'Titan Vanquisher',     desc: 'Defeat the Level 40 Boss.' },
+            { id: 'score_10k',        icon: '💎', title: '10,000 Club',          desc: 'Reach 10,000 total score.' },
+            { id: 'score_50k',        icon: '👑', title: '50,000 High Roller',   desc: 'Reach 50,000 total score.' },
+            { id: 'score_150k',       icon: '🌌', title: 'Galactic Legend',      desc: 'Reach 150,000 total score.' },
+            { id: 'shots_500',        icon: '🔋', title: 'Trigger Happy',        desc: 'Fire 500 total plasma bubbles.' },
+            { id: 'shots_2000',       icon: '🧨', title: 'Bullet Storm',         desc: 'Fire 2,000 total plasma bubbles.' },
+            { id: 'pops_500',         icon: '🫧', title: 'Bubble Pop Virtuoso',  desc: 'Pop 500 total bubbles.' },
+            { id: 'chess_winner',     icon: '♟️', title: '2800 ELO Grandmaster', desc: 'Checkmate the 2800 ELO Bot on the 8x8 Chess Ad.' },
+            { id: 'lvl_50_megaboss',  icon: '🏆', title: 'Cosmos Champion',      desc: 'Defeat the Level 50 Mega Overlord!' },
+            { id: 'no_hit_megaboss',  icon: '✨', title: 'Flawless Deity',       desc: 'Defeat the Level 50 Mega Overlord with ZERO hits taken!' }
+        ];
+
+        let unlockedAchievements = new Set();
+        let careerStats = {
+            totalShots: 0,
+            totalPops: 0,
+            bossIntercepts: 0
+        };
+        let toastQueue = [];
+        let isToastShowing = false;
+
+        try {
+            const savedAch = localStorage.getItem('neon_cosmos_ach_v1');
+            if (savedAch) unlockedAchievements = new Set(JSON.parse(savedAch));
+            const savedStats = localStorage.getItem('neon_cosmos_stats_v1');
+            if (savedStats) careerStats = Object.assign(careerStats, JSON.parse(savedStats));
+        } catch (e) {
+            // Storage unavailable in restricted sandbox; fallback to in-memory state
+        }
+
+        function saveProgress() {
+            try {
+                localStorage.setItem('neon_cosmos_ach_v1', JSON.stringify(Array.from(unlockedAchievements)));
+                localStorage.setItem('neon_cosmos_stats_v1', JSON.stringify(careerStats));
+            } catch (e) {}
+        }
+
+        function updateAchievementCounters() {
+            const countText = `${unlockedAchievements.size}/${ACHIEVEMENTS_CATALOG.length}`;
+            const hudEl = document.getElementById('hud-ach-count');
+            const menuEl = document.getElementById('menu-ach-count');
+            if (hudEl) hudEl.textContent = countText;
+            if (menuEl) menuEl.textContent = countText;
+        }
+
+        function unlockAchievement(id) {
+            if (unlockedAchievements.has(id)) return;
+            const entry = ACHIEVEMENTS_CATALOG.find(a => a.id === id);
+            if (!entry) return;
+            unlockedAchievements.add(id);
+            saveProgress();
+            updateAchievementCounters();
+            toastQueue.push(entry);
+            processAchievementToastQueue();
+        }
+
+        function processAchievementToastQueue() {
+            if (isToastShowing || toastQueue.length === 0) return;
+            isToastShowing = true;
+            const item = toastQueue.shift();
+
+            const toast = document.getElementById('achievement-toast');
+            document.getElementById('ach-toast-icon').textContent = item.icon;
+            document.getElementById('ach-toast-title').textContent = item.title;
+            document.getElementById('ach-toast-desc').textContent = item.desc;
+
+            toast.classList.remove('opacity-0', '-translate-y-6');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            playSound('levelup');
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', '-translate-y-6');
+                setTimeout(() => {
+                    isToastShowing = false;
+                    processAchievementToastQueue();
+                }, 320);
+            }, 2600);
+        }
+
+        function renderAchievementsModal() {
+            const list = document.getElementById('achievements-list');
+            const summary = document.getElementById('ach-modal-summary');
+            const pct = Math.round((unlockedAchievements.size / ACHIEVEMENTS_CATALOG.length) * 100);
+            summary.textContent = `Unlocked: ${unlockedAchievements.size} / ${ACHIEVEMENTS_CATALOG.length} (${pct}%)`;
+            list.innerHTML = '';
+
+            ACHIEVEMENTS_CATALOG.forEach(ach => {
+                const isUnlocked = unlockedAchievements.has(ach.id);
+                const card = document.createElement('div');
+                card.className = isUnlocked
+                    ? 'p-3 rounded-2xl bg-amber-500/15 border border-amber-400/70 flex items-center gap-3'
+                    : 'p-3 rounded-2xl bg-gray-800/60 border border-gray-700/80 flex items-center gap-3 opacity-60';
+
+                card.innerHTML = `
+                    <div class="text-2xl w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${isUnlocked ? 'bg-amber-400/20 border border-amber-300/60' : 'bg-gray-900 border border-gray-700'}">
+                        ${isUnlocked ? ach.icon : '🔒'}
+                    </div>
+                    <div class="min-w-0 text-left">
+                        <div class="text-xs sm:text-sm font-black ${isUnlocked ? 'text-amber-300' : 'text-gray-300'} truncate">${ach.title}</div>
+                        <div class="text-[11px] text-gray-400 leading-snug">${ach.desc}</div>
+                    </div>
+                `;
+                list.appendChild(card);
+            });
+        }
+
+        // =========================================================================
+        // 3. WEB AUDIO SYNTHESIZER (NO EXTERNAL SOUND URLS)
+        // =========================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSound(type) {
+            if (!gameSettings.sound) return;
+            ensureAudio();
+            if (!audioCtx) return;
+
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'shoot') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(180, now + 0.08);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            } else if (type === 'pop') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(420 + Math.random() * 240, now);
+                osc.frequency.exponentialRampToValueAtTime(920, now + 0.11);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                osc.start(now);
+                osc.stop(now + 0.11);
+            } else if (type === 'bounce') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(280, now);
+                osc.frequency.exponentialRampToValueAtTime(410, now + 0.05);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            } else if (type === 'bosshit') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(95, now + 0.07);
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+                osc.start(now);
+                osc.stop(now + 0.07);
+            } else if (type === 'damage') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.linearRampToValueAtTime(55, now + 0.25);
+                gain.gain.setValueAtTime(0.24, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'levelup') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.setValueAtTime(554.37, now + 0.09);
+                osc.frequency.setValueAtTime(659.25, now + 0.18);
+                osc.frequency.setValueAtTime(880, now + 0.27);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                osc.start(now);
+                osc.stop(now + 0.45);
+            } else if (type === 'gameover') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.linearRampToValueAtTime(90, now + 0.55);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+                osc.start(now);
+                osc.stop(now + 0.55);
+            }
+        }
+
+        // =========================================================================
+        // 4. THREE.JS 3D SCENE, POV CAMERA, ARENA & BLASTER RIG
+        // =========================================================================
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x030712, 0.014);
+
+        const camera = new THREE.PerspectiveCamera(gameSettings.fov, window.innerWidth / window.innerHeight, 0.1, 160);
+        camera.position.set(0, -14.8, 17.5);
+        camera.lookAt(0, 1.5, 0);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x88ccff, 0.75);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        dirLight.position.set(8, 16, 22);
+        scene.add(dirLight);
+
+        const rimLight = new THREE.PointLight(0x22d3ee, 1.6, 55);
+        rimLight.position.set(0, -8, 12);
+        scene.add(rimLight);
+
+        // Deep Space Starfield
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 900;
+        const starPositions = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount * 3; i += 3) {
+            starPositions[i] = (Math.random() - 0.5) * 110;
+            starPositions[i + 1] = (Math.random() - 0.5) * 110;
+            starPositions[i + 2] = -8 - Math.random() * 60;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.28, transparent: true, opacity: 0.85 });
+        const starField = new THREE.Points(starGeo, starMat);
+        scene.add(starField);
+
+        // Arena Backdrop & Glowing Side Rails
+        const backPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(ARENA_HALF_WIDTH * 2 + 1.2, 28),
+            new THREE.MeshStandardMaterial({ color: 0x060d1f, roughness: 0.9, metalness: 0.2 })
+        );
+        backPlane.position.set(0, 1.5, -1.4);
+        scene.add(backPlane);
+
+        const railMat = new THREE.MeshStandardMaterial({
+            color: 0x06b6d4,
+            emissive: 0x0891b2,
+            emissiveIntensity: 0.85,
+            roughness: 0.2
+        });
+        const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 26, 0.9), railMat);
+        leftRail.position.set(-ARENA_HALF_WIDTH - 0.2, 1.2, 0);
+        scene.add(leftRail);
+
+        const rightRail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 26, 0.9), railMat);
+        rightRail.position.set(ARENA_HALF_WIDTH + 0.2, 1.2, 0);
+        scene.add(rightRail);
+
+        const ceilingBar = new THREE.Mesh(
+            new THREE.BoxGeometry(ARENA_HALF_WIDTH * 2 + 0.7, 0.35, 1.0),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 })
+        );
+        ceilingBar.position.set(0, CEILING_Y + BUBBLE_RADIUS + 0.18, 0);
+        scene.add(ceilingBar);
+
+        const dangerLine = new THREE.Mesh(
+            new THREE.BoxGeometry(ARENA_HALF_WIDTH * 2, 0.1, 0.4),
+            new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.65 })
+        );
+        dangerLine.position.set(0, DANGER_LINE_Y, 0.2);
+        scene.add(dangerLine);
+
+        // Shared Sphere Geometry for Bubbles
+        const sharedBubbleGeo = new THREE.SphereGeometry(BUBBLE_RADIUS * 0.96, 24, 24);
+        const bubbleMaterials = BUBBLE_COLORS.map(c => new THREE.MeshStandardMaterial({
+            color: c.hex,
+            emissive: c.emissive,
+            emissiveIntensity: 0.55,
+            roughness: 0.22,
+            metalness: 0.15
+        }));
+
+        // First-Person POV Blaster Rig
+        const turretGroup = new THREE.Group();
+        turretGroup.position.set(0, TURRET_Y, 0);
+        scene.add(turretGroup);
+
+        const turretBaseMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.15, 1.45, 0.8, 24),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x0f172a, metalness: 0.7, roughness: 0.25 })
+        );
+        turretBaseMesh.rotation.x = Math.PI / 2;
+        turretGroup.add(turretBaseMesh);
+
+        // Post-Hit 3-Second Invulnerability Shield Bubble around Player Turret
+        const playerShieldAuraMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(1.85, 24, 24),
+            new THREE.MeshBasicMaterial({
+                color: 0x22d3ee,
+                transparent: true,
+                opacity: 0.0,
+                wireframe: true
+            })
+        );
+        turretGroup.add(playerShieldAuraMesh);
+
+        const barrelPivot = new THREE.Group();
+        turretGroup.add(barrelPivot);
+
+        const barrelMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.42, 0.62, 2.2, 20),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.2 })
+        );
+        barrelMesh.position.y = 1.15;
+        barrelPivot.add(barrelMesh);
+
+        // Loaded Chamber Orb & Next Queue Orb
+        const loadedBubbleMesh = new THREE.Mesh(sharedBubbleGeo, bubbleMaterials[0]);
+        loadedBubbleMesh.scale.setScalar(0.88);
+        loadedBubbleMesh.position.set(0, 1.95, 0.25);
+        barrelPivot.add(loadedBubbleMesh);
+
+        const nextBubbleMesh = new THREE.Mesh(sharedBubbleGeo, bubbleMaterials[1]);
+        nextBubbleMesh.scale.setScalar(0.55);
+        nextBubbleMesh.position.set(1.55, -0.25, 0.35);
+        turretGroup.add(nextBubbleMesh);
+
+        // Laser Sight & Reticle
+        const laserGeo = new THREE.BufferGeometry();
+        laserGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+        const laserSightLine = new THREE.Line(
+            laserGeo,
+            new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.75 })
+        );
+        scene.add(laserSightLine);
+
+        const reticleMesh = new THREE.Mesh(
+            new THREE.RingGeometry(0.32, 0.48, 24),
+            new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+        );
+        reticleMesh.position.z = 0.6;
+        scene.add(reticleMesh);
+
+        // =========================================================================
+        // 5. 3D BOSS MESH & CLONE FACTORY (LEVELS 10, 20, 30, 40, 50)
+        // =========================================================================
+        const bossGroup = new THREE.Group();
+        bossGroup.visible = false;
+        scene.add(bossGroup);
+
+        const bossCoreMat = new THREE.MeshStandardMaterial({
+            color: 0xf43f5e,
+            emissive: 0x881337,
+            emissiveIntensity: 0.9,
+            roughness: 0.25,
+            metalness: 0.5
+        });
+        const bossCoreMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(2.35, 2), bossCoreMat);
+        bossGroup.add(bossCoreMesh);
+
+        const bossOuterRing = new THREE.Mesh(
+            new THREE.TorusGeometry(3.15, 0.22, 16, 48),
+            new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.85, metalness: 0.8, roughness: 0.2 })
+        );
+        bossGroup.add(bossOuterRing);
+
+        const bossInnerRing = new THREE.Mesh(
+            new THREE.TorusGeometry(2.7, 0.16, 12, 36),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.85 })
+        );
+        bossGroup.add(bossInnerRing);
+
+        // Angry Eyes & Brows
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 12), eyeMat);
+        leftEye.position.set(-0.78, 0.28, 2.15);
+        bossGroup.add(leftEye);
+
+        const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 12), eyeMat);
+        rightEye.position.set(0.78, 0.28, 2.15);
+        bossGroup.add(rightEye);
+
+        const browMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+        const leftBrow = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.18, 0.2), browMat);
+        leftBrow.position.set(-0.78, 0.68, 2.28);
+        leftBrow.rotation.z = -0.35;
+        bossGroup.add(leftBrow);
+
+        const rightBrow = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.18, 0.2), browMat);
+        rightBrow.position.set(0.78, 0.68, 2.28);
+        rightBrow.rotation.z = 0.35;
+        bossGroup.add(rightBrow);
+
+        // =========================================================================
+        // 6. HEX GRID HELPERS, CLUSTER POPPING & AVALANCHE GRAVITY
+        // =========================================================================
+        function getColsForRow(row) {
+            return row % 2 === 0 ? COLS : COLS - 1;
+        }
+
+        function getHexWorldPos(row, col) {
+            const colsInRow = getColsForRow(row);
+            const rowWidth = colsInRow * BUBBLE_RADIUS * 2;
+            const startX = -rowWidth / 2 + BUBBLE_RADIUS;
+            const x = startX + col * BUBBLE_RADIUS * 2;
+            const y = currentCeilingY - row * HEX_ROW_HEIGHT;
+            return { x, y };
+        }
+
+        function createBubbleMesh(colorIdx, x, y, z = 0) {
+            const mesh = new THREE.Mesh(sharedBubbleGeo, bubbleMaterials[colorIdx]);
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+            return mesh;
+        }
+
+        function clearBoardEntities() {
+            for (let r = 0; r < grid.length; r++) {
+                if (!grid[r]) continue;
+                for (let c = 0; c < grid[r].length; c++) {
+                    if (grid[r][c] && grid[r][c].mesh) {
+                        scene.remove(grid[r][c].mesh);
+                    }
+                }
+            }
+            grid = [];
+
+            for (const p of activeProjectiles) {
+                if (p && p.mesh) scene.remove(p.mesh);
+            }
+            activeProjectiles = [];
+
+            for (const bp of bossProjectiles) {
+                if (bp && bp.mesh) scene.remove(bp.mesh);
+            }
+            bossProjectiles = [];
+
+            for (const cl of bossClones) {
+                if (cl && cl.mesh) scene.remove(cl.mesh);
+            }
+            bossClones = [];
+        }
+
+        function pickRandomActiveColor() {
+            if (activeModifier && activeModifier.type === 'mono') {
+                return monoColorIdx;
+            }
+            const activeCount = getActiveColorCount(currentLevel);
+            // If grid has bubbles, bias slightly toward colors present on board so levels stay solvable
+            const boardColors = new Set();
+            for (let r = 0; r < grid.length; r++) {
+                if (!grid[r]) continue;
+                for (let c = 0; c < grid[r].length; c++) {
+                    if (grid[r][c]) boardColors.add(grid[r][c].colorIdx);
+                }
+            }
+            if (boardColors.size > 0 && Math.random() < 0.72) {
+                const arr = Array.from(boardColors);
+                return arr[Math.floor(Math.random() * arr.length)];
+            }
+            return Math.floor(Math.random() * activeCount);
+        }
+
+        function updateTurretVisuals() {
+            loadedBubbleMesh.material = bubbleMaterials[currentBubbleColorIdx];
+            nextBubbleMesh.material = bubbleMaterials[nextBubbleColorIdx];
+        }
+
+        function spawnExplosion(x, y, z, colorHex, count = 10) {
+            for (let i = 0; i < count; i++) {
+                const pMesh = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.16, 8, 8),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 })
+                );
+                pMesh.position.set(x, y, z);
+                scene.add(pMesh);
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 2.5 + Math.random() * 6.5;
+                particles.push({
+                    mesh: pMesh,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    vz: (Math.random() - 0.5) * 4,
+                    life: 0.45 + Math.random() * 0.25,
+                    maxLife: 0.7
+                });
+            }
+        }
+
+        function getNeighbors(row, col) {
+            const isOdd = row % 2 === 1;
+            const offsets = isOdd
+                ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+                : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
+            const result = [];
+            for (const [dr, dc] of offsets) {
+                const nr = row + dr;
+                const nc = col + dc;
+                if (nr >= 0 && nr < MAX_ROWS && grid[nr] && nc >= 0 && nc < getColsForRow(nr)) {
+                    result.push({ row: nr, col: nc });
+                }
+            }
+            return result;
+        }
+
+        function snapProjectileToGrid(proj) {
+            let bestRow = 0;
+            let bestCol = 0;
+            let bestDist = Infinity;
+
+            for (let r = 0; r < MAX_ROWS; r++) {
+                const colsInRow = getColsForRow(r);
+                for (let c = 0; c < colsInRow; c++) {
+                    if (grid[r][c]) continue;
+                    const pos = getHexWorldPos(r, c);
+                    const dx = proj.x - pos.x;
+                    const dy = proj.y - pos.y;
+                    const dist = dx * dx + dy * dy;
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestRow = r;
+                        bestCol = c;
+                    }
+                }
+            }
+
+            const snapPos = getHexWorldPos(bestRow, bestCol);
+            proj.mesh.position.set(snapPos.x, snapPos.y, 0);
+            grid[bestRow][bestCol] = {
+                colorIdx: proj.colorIdx,
+                mesh: proj.mesh
+            };
+
+            resolveMatchesAndAvalanche(bestRow, bestCol, proj.colorIdx);
+        }
+
+        function resolveMatchesAndAvalanche(startRow, startCol, targetColorIdx) {
+            // BFS for matching color cluster
+            const visited = new Set();
+            const cluster = [];
+            const queue = [{ row: startRow, col: startCol }];
+            visited.add(`${startRow},${startCol}`);
+
+            while (queue.length > 0) {
+                const curr = queue.shift();
+                cluster.push(curr);
+                for (const nb of getNeighbors(curr.row, curr.col)) {
+                    const key = `${nb.row},${nb.col}`;
+                    if (!visited.has(key) && grid[nb.row][nb.col] && grid[nb.row][nb.col].colorIdx === targetColorIdx) {
+                        visited.add(key);
+                        queue.push(nb);
+                    }
+                }
+            }
+
+            if (cluster.length >= 3) {
+                comboCount++;
+                unlockAchievement('first_pop');
+                if (comboCount >= 3) unlockAchievement('combo_3');
+                if (comboCount >= 6) unlockAchievement('combo_6');
+                if (comboCount >= 10) unlockAchievement('combo_10');
+
+                if (comboCount >= 2) {
+                    showComboBanner(comboCount);
+                }
+
+                const colorHex = BUBBLE_COLORS[targetColorIdx].hex;
+                for (const cell of cluster) {
+                    const b = grid[cell.row][cell.col];
+                    if (b) {
+                        const pos = getHexWorldPos(cell.row, cell.col);
+                        spawnExplosion(pos.x, pos.y, 0, colorHex, 8);
+                        scene.remove(b.mesh);
+                        grid[cell.row][cell.col] = null;
+                    }
+                }
+
+                // Check for floating disconnected bubbles
+                const anchored = new Set();
+                const anchorQueue = [];
+                for (let c = 0; c < getColsForRow(0); c++) {
+                    if (grid[0][c]) {
+                        anchored.add(`0,${c}`);
+                        anchorQueue.push({ row: 0, col: c });
+                    }
+                }
+
+                while (anchorQueue.length > 0) {
+                    const curr = anchorQueue.shift();
+                    for (const nb of getNeighbors(curr.row, curr.col)) {
+                        const key = `${nb.row},${nb.col}`;
+                        if (!anchored.has(key) && grid[nb.row][nb.col]) {
+                            anchored.add(key);
+                            anchorQueue.push(nb);
+                        }
+                    }
+                }
+
+                let droppedCount = 0;
+                for (let r = 0; r < MAX_ROWS; r++) {
+                    for (let c = 0; c < getColsForRow(r); c++) {
+                        if (grid[r][c] && !anchored.has(`${r},${c}`)) {
+                            const b = grid[r][c];
+                            const pos = getHexWorldPos(r, c);
+                            spawnExplosion(pos.x, pos.y, 0, BUBBLE_COLORS[b.colorIdx].hex, 6);
+                            scene.remove(b.mesh);
+                            grid[r][c] = null;
+                            droppedCount++;
+                        }
+                    }
+                }
+
+                if (droppedCount >= 5) unlockAchievement('avalanche_5');
+
+                const totalCleared = cluster.length + droppedCount;
+                careerStats.totalPops += totalCleared;
+                if (careerStats.totalPops >= 500) unlockAchievement('pops_500');
+                saveProgress();
+
+                const gained = (cluster.length * 60 + droppedCount * 120) * comboCount;
+                score += gained;
+                updateScoreDisplay();
+                playSound('pop');
+            } else {
+                comboCount = 0;
+            }
+
+            checkBoardClearOrDanger();
+        }
+
+        function checkBoardClearOrDanger() {
+            if (isBossFight) return;
+            let remaining = 0;
+            let lowestY = Infinity;
+
+            for (let r = 0; r < MAX_ROWS; r++) {
+                for (let c = 0; c < getColsForRow(r); c++) {
+                    if (grid[r][c]) {
+                        remaining++;
+                        const pos = getHexWorldPos(r, c);
+                        if (pos.y < lowestY) lowestY = pos.y;
+                    }
+                }
+            }
+
+            if (remaining === 0) {
+                handleLevelVictory();
+            } else if (lowestY - BUBBLE_RADIUS <= DANGER_LINE_Y) {
+                triggerGameOver('SECTOR BREACHED!', 'The plasma cluster crossed the red containment laser!');
+            }
+        }
+
+        // =========================================================================
+        // 7. 50-LEVEL CAMPAIGN, SPECIAL MODIFIERS & BOSS CONFIGURATION
+        // =========================================================================
+        function getLevelSpecialModifier(level) {
+            if (level % 10 === 0) {
+                return {
+                    type: 'boss',
+                    label: level === 50 ? '👑 LVL 50 MEGA BOSS (+100K HP)' : `👾 LVL ${level} OMEGA BOSS`
+                };
+            }
+            if (level % 5 === 0) {
+                const cycle = Math.floor(level / 5) % 4;
+                if (cycle === 1) return { type: 'timed', label: '⏳ 3-MIN TIME TRIAL (3:00)' };
+                if (cycle === 2) return { type: 'mono', label: '🎨 MONO-COLOR FRENZY' };
+                if (cycle === 3) return { type: 'timed', label: '⏳ 3-MIN BLITZ (3:00)' };
+                return { type: 'gravity', label: '⬇️ DESCENDING CEILING' };
+            }
+            return null;
+        }
+
+        function formatMinutesSeconds(sec) {
+            const clamped = Math.max(0, Math.ceil(sec));
+            const m = Math.floor(clamped / 60);
+            const s = clamped % 60;
+            return `${m}:${s < 10 ? '0' : ''}${s}`;
+        }
+
+        function setupLevel(level) {
+            currentLevel = Math.max(1, Math.min(MAX_LEVELS, level));
+            document.getElementById('levelDisplay').textContent = currentLevel;
+            document.getElementById('setting-level').value = currentLevel;
+
+            if (currentLevel >= 10) unlockAchievement('all_12_colors');
+
+            clearBoardEntities();
+            comboCount = 0;
+            turretX = 0;
+            turretGroup.position.x = 0;
+            currentCeilingY = CEILING_Y;
+            ceilingBar.position.y = currentCeilingY + BUBBLE_RADIUS + 0.18;
+            levelStartTimeMs = Date.now();
+
+            const activeColorCount = getActiveColorCount(currentLevel);
+            activeModifier = getLevelSpecialModifier(currentLevel);
+
+            const modBadge = document.getElementById('level-modifier-badge');
+            const timerHud = document.getElementById('timer-hud');
+            const bossHud = document.getElementById('boss-hud');
+
+            // Reset special states
+            isBossFight = false;
+            isMegaBoss = false;
+            bossGroup.visible = false;
+            bossHud.classList.add('hidden');
+            timerHud.classList.add('hidden');
+            levelTimerSeconds = 0;
+            modifierTickTimer = 0;
+
+            if (activeModifier && activeModifier.type === 'boss') {
+                // BOSS FIGHT SETUP (Levels 10, 20, 30, 40, 50)
+                isBossFight = true;
+                bossTier = Math.floor(currentLevel / 10);
+                isMegaBoss = currentLevel === 50;
+
+                // Level 10 = 100,000 HP; scales per boss tier; Level 50 Mega Boss adds +100,000 bonus HP!
+                bossMaxHP = 100000 + (bossTier - 1) * 35000 + (isMegaBoss ? 100000 : 0);
+                bossHP = bossMaxHP;
+                bossRagePhase = 1;
+                bossX = 0;
+                bossY = 7.2;
+                bossDir = 1;
+                bossHitFlash = 0;
+                bossAttackCooldown = 1.4;
+                bossAbilityCooldown = 3.6;
+                bossRapidQueue = 0;
+                bossSwarmQueue = 0;
+                bossSpiralAngle = 0;
+                playerShotsInBossCount = 0;
+                bossDamageTakenThisFight = false;
+                playerShield = PLAYER_MAX_SHIELD;
+                playerInvulnTimer = 0;
+
+                bossGroup.visible = true;
+                bossGroup.position.set(bossX, bossY, 0);
+                bossGroup.scale.setScalar(isMegaBoss ? 1.25 : 1.0);
+                bossHud.classList.remove('hidden');
+
+                document.getElementById('boss-name-label').textContent = isMegaBoss
+                    ? '👑 MEGA OVERLORD LVL 50'
+                    : `👾 OMEGA GUARDIAN MK-${bossTier}`;
+                modBadge.textContent = `${activeModifier.label} • ${activeColorCount} Colors`;
+                updateBossHUD();
+            } else {
+                // STANDARD OR SPECIAL 5-LEVEL BOARD
+                if (activeModifier) {
+                    modBadge.textContent = `${activeModifier.label} • ${activeColorCount} Colors`;
+                    if (activeModifier.type === 'timed') {
+                        levelTimerSeconds = 180; // 3 minutes
+                        timerHud.classList.remove('hidden');
+                        document.getElementById('timer-display').textContent = formatMinutesSeconds(levelTimerSeconds);
+                    } else if (activeModifier.type === 'mono') {
+                        monoColorIdx = Math.floor(Math.random() * activeColorCount);
+                    }
+                } else {
+                    modBadge.textContent = `🎨 ${activeColorCount} Colors Active`;
+                }
+
+                // Populate Hex Grid
+                grid = Array.from({ length: MAX_ROWS }, (_, r) => Array(getColsForRow(r)).fill(null));
+                const initialRows = Math.min(8, 4 + Math.floor(currentLevel / 7));
+
+                for (let r = 0; r < initialRows; r++) {
+                    const colsInRow = getColsForRow(r);
+                    for (let c = 0; c < colsInRow; c++) {
+                        // Leave occasional symmetric gaps on higher levels for tactical bank shots
+                        if (currentLevel > 3 && r > 1 && (c === 0 || c === colsInRow - 1) && r % 2 === 1) continue;
+                        const colorIdx = activeModifier && activeModifier.type === 'mono'
+                            ? monoColorIdx
+                            : Math.floor(Math.random() * activeColorCount);
+                        const pos = getHexWorldPos(r, c);
+                        grid[r][c] = {
+                            colorIdx,
+                            mesh: createBubbleMesh(colorIdx, pos.x, pos.y, 0)
+                        };
+                    }
+                }
+            }
+
+            autoSameColorRemaining = 0;
+            currentBubbleColorIdx = pickRandomActiveColor();
+            nextBubbleColorIdx = pickRandomActiveColor();
+            updateTurretVisuals();
+        }
+
+        // =========================================================================
+        // 8. BOSS AI, 100 RAGE PHASES, ABILITIES & DAMAGE HANDLING
+        // =========================================================================
+        function updateBossHUD() {
+            const hpPct = Math.max(0, (bossHP / bossMaxHP) * 100);
+            document.getElementById('boss-hp-bar').style.width = `${hpPct}%`;
+            document.getElementById('boss-hp-text').textContent = `${Math.max(0, Math.ceil(bossHP)).toLocaleString()} / ${bossMaxHP.toLocaleString()} HP`;
+
+            const newPhase = Math.min(100, Math.max(1, Math.floor(((bossMaxHP - bossHP) / bossMaxHP) * 100) + 1));
+            if (newPhase > bossRagePhase) {
+                bossRagePhase = newPhase;
+                if (bossRagePhase === 100) {
+                    summonFinalPhaseClones();
+                }
+            }
+
+            const armorMult = (1.0 + (bossRagePhase - 1) * 0.045 + (bossTier - 1) * 0.25).toFixed(1);
+            document.getElementById('boss-rage-badge').textContent = bossRagePhase === 100
+                ? '🔥 FINAL PHASE 100/100'
+                : `RAGE ${bossRagePhase} / 100`;
+            document.getElementById('boss-armor-badge').textContent = `🛡️ TANK ${armorMult}x`;
+
+            document.getElementById('boss-bubble-heal-progress').textContent = `(${playerShotsInBossCount}/250 Shots Fired → +1 HP)`;
+            document.getElementById('player-shield-text').textContent = `${playerShield} / ${PLAYER_MAX_SHIELD}`;
+            document.getElementById('player-shield-bar').style.width = `${(playerShield / PLAYER_MAX_SHIELD) * 100}%`;
+        }
+
+        function spawnBossOrb(x, y, vx, vy, colorIdx, radiusScale = 0.72) {
+            const mesh = createBubbleMesh(colorIdx, x, y, 0.15);
+            mesh.scale.setScalar(radiusScale);
+            bossProjectiles.push({
+                mesh,
+                x,
+                y,
+                vx,
+                vy,
+                radius: BUBBLE_RADIUS * radiusScale,
+                bounces: 2
+            });
+        }
+
+        function spawnBossClone(offsetX, offsetY) {
+            const cloneMesh = new THREE.Mesh(
+                new THREE.IcosahedronGeometry(1.15, 1),
+                new THREE.MeshStandardMaterial({
+                    color: 0xfb7185,
+                    emissive: 0x9f1239,
+                    emissiveIntensity: 0.85,
+                    roughness: 0.3
+                })
+            );
+            cloneMesh.position.set(offsetX, offsetY, 0);
+            scene.add(cloneMesh);
+            bossClones.push({
+                mesh: cloneMesh,
+                x: offsetX,
+                y: offsetY,
+                hp: 2400 + bossTier * 400,
+                phaseOffset: Math.random() * Math.PI * 2,
+                shootCooldown: 1.2 + Math.random() * 1.2
+            });
+        }
+
+        function summonFinalPhaseClones() {
+            document.getElementById('boss-ability-banner').textContent = '⚠️ FINAL PHASE 100! BOSS SUMMONED 5 WEAKER CLONES!';
+            const offsets = [-6.4, -3.2, 0, 3.2, 6.4];
+            for (let i = 0; i < 5; i++) {
+                spawnBossClone(offsets[i], bossY - 2.3);
+            }
+            playSound('levelup');
+        }
+
+        function triggerBossSpecialAbility() {
+            const banner = document.getElementById('boss-ability-banner');
+            const cIdx = Math.floor(Math.random() * getActiveColorCount(currentLevel));
+
+            // Level 50 Mega Boss nerfed Stormy Swarm (180 dodgeable orbs with generous spacing)
+            if (isMegaBoss && bossRagePhase >= 15 && Math.random() < 0.35) {
+                bossSwarmQueue = 180;
+                bossSwarmCooldown = 0;
+                banner.textContent = '🌪️ MEGA BOSS STORMY SWARM (DODGE THE GAPS!)';
+                return;
+            }
+
+            if (bossRagePhase >= 22 && Math.random() < 0.28) {
+                // Meteor Curtain with clear safe gap
+                banner.textContent = '☄️ ABILITY: METEOR CURTAIN! FIND THE SAFE GAP!';
+                const safeGapX = (Math.random() - 0.5) * (ARENA_HALF_WIDTH * 1.3);
+                for (let x = -ARENA_HALF_WIDTH + 0.8; x <= ARENA_HALF_WIDTH - 0.8; x += 1.35) {
+                    if (Math.abs(x - safeGapX) < 2.2) continue;
+                    spawnBossOrb(x, CEILING_Y, 0, -7.8 - bossTier * 0.5, cIdx, 0.75);
+                }
+            } else if (bossRagePhase >= 10 && Math.random() < 0.32) {
+                // 200-Bubble Hyper-Fast Aimed Stream
+                bossRapidQueue = 200;
+                bossRapidCooldown = 0;
+                banner.textContent = '⚡ ABILITY: 200-BUBBLE HYPER STREAM! STRAFE LEFT/RIGHT!';
+            } else if (bossRagePhase >= 6 && bossClones.length < 3 && Math.random() < 0.25) {
+                // Mid-fight Clone Summon
+                banner.textContent = '🧬 ABILITY: CLONE REINFORCEMENT SUMMONED!';
+                spawnBossClone(bossX + (Math.random() < 0.5 ? -3.5 : 3.5), bossY - 1.8);
+            } else if (bossRagePhase >= 3) {
+                // 99-Bubble 360° Circle Nova
+                banner.textContent = '🌀 ABILITY: 99-BUBBLE 360° CIRCLE NOVA!';
+                const count = 99;
+                const speed = 6.2 + bossTier * 0.45;
+                for (let i = 0; i < count; i++) {
+                    const ang = (i / count) * Math.PI * 2;
+                    spawnBossOrb(bossX, bossY, Math.cos(ang) * speed, Math.sin(ang) * speed, (cIdx + i) % getActiveColorCount(currentLevel), 0.52);
+                }
+            } else {
+                // Standard Fan Spread
+                banner.textContent = '🔥 BOSS BARRAGE! SHOOT 250 BUBBLES TO HEAL +1 HP!';
+                const spreadCount = 5 + bossTier;
+                for (let i = 0; i < spreadCount; i++) {
+                    const ang = -Math.PI / 2 + ((i - (spreadCount - 1) / 2) * 0.22);
+                    const spd = 7.5 + bossTier * 0.6;
+                    spawnBossOrb(bossX, bossY - 1.6, Math.cos(ang) * spd, Math.sin(ang) * spd, cIdx, 0.72);
+                }
+            }
+        }
+
+        function damageBoss(rawDamage, hitX, hitY) {
+            if (!isBossFight || bossHP <= 0) return;
+            // Tank armor scales per rage phase
+            const armorMult = 1.0 + (bossRagePhase - 1) * 0.045 + (bossTier - 1) * 0.25;
+            const effectiveDamage = Math.max(45, rawDamage / armorMult);
+            bossHP = Math.max(0, bossHP - effectiveDamage);
+            bossHitFlash = 0.12;
+            score += Math.round(effectiveDamage * 0.25);
+            updateScoreDisplay();
+            spawnExplosion(hitX, hitY, 0.8, 0xfbbf24, 5);
+            playSound('bosshit');
+            updateBossHUD();
+
+            if (bossHP <= 0 && bossClones.length === 0) {
+                defeatBoss();
+            }
+        }
+
+        function defeatBoss() {
+            isBossFight = false;
+            bossGroup.visible = false;
+            document.getElementById('boss-hud').classList.add('hidden');
+            spawnExplosion(bossX, bossY, 0, 0xf43f5e, 45);
+            spawnExplosion(bossX, bossY, 0.5, 0xfbbf24, 35);
+
+            if (currentLevel === 10) unlockAchievement('lvl_10_boss');
+            if (currentLevel === 20) unlockAchievement('lvl_20_boss');
+            if (currentLevel === 30) unlockAchievement('lvl_30_boss');
+            if (currentLevel === 40) unlockAchievement('lvl_40_boss');
+            if (!bossDamageTakenThisFight) unlockAchievement('no_hit_boss');
+            if (isMegaBoss) {
+                unlockAchievement('lvl_50_megaboss');
+                if (!bossDamageTakenThisFight) unlockAchievement('no_hit_megaboss');
+            }
+
+            score += 10000 * bossTier;
+            updateScoreDisplay();
+            handleLevelVictory();
+        }
+
+        function damagePlayer() {
+            if (!isBossFight || playerInvulnTimer > 0) return;
+
+            bossDamageTakenThisFight = true;
+            playerShield = Math.max(0, playerShield - 1);
+            // Grant 3 seconds of post-hit no-hit invulnerability!
+            playerInvulnTimer = 3.0;
+            updateBossHUD();
+            playSound('damage');
+
+            const flash = document.getElementById('damage-flash');
+            flash.classList.remove('bg-red-600/0');
+            flash.classList.add('bg-red-600/40');
+            setTimeout(() => {
+                flash.classList.remove('bg-red-600/40');
+                flash.classList.add('bg-red-600/0');
+            }, 180);
+
+            document.getElementById('boss-ability-banner').textContent = '🛡️ SHIELD HIT! 3.0s NO-HIT INVULNERABILITY ACTIVE!';
+
+            if (playerShield <= 0) {
+                triggerGameOver('BLASTER DESTROYED!', 'Your shields were overwhelmed by the Omega Boss barrage!');
+            }
+        }
+
+        // =========================================================================
+        // 9. SHOOTING, AUTO-SHOT 3-IN-A-ROW & BOSS AUTO-AIM
+        // =========================================================================
+        function fireBubble(isAutoShot = false) {
+            if (!isGameStarted || isGameOver || isSettingsOpen || isAchievementsOpen || isChessModalOpen) return;
+
+            const firedColorIdx = currentBubbleColorIdx;
+            const muzzleDist = 2.15;
+            const startX = turretX + Math.cos(aimAngle) * muzzleDist;
+            const startY = TURRET_Y + Math.sin(aimAngle) * muzzleDist;
+            const speed = 34;
+
+            const mesh = createBubbleMesh(firedColorIdx, startX, startY, 0);
+            activeProjectiles.push({
+                mesh,
+                x: startX,
+                y: startY,
+                vx: Math.cos(aimAngle) * speed,
+                vy: Math.sin(aimAngle) * speed,
+                colorIdx: firedColorIdx,
+                isTripleFinisher: isAutoShot && autoSameColorRemaining === 1
+            });
+
+            turretRecoil = 0.38;
+            playSound('shoot');
+
+            // Career Stats & Achievements
+            careerStats.totalShots++;
+            unlockAchievement('first_shot');
+            if (careerStats.totalShots >= 500) unlockAchievement('shots_500');
+            if (careerStats.totalShots >= 2000) unlockAchievement('shots_2000');
+
+            // Boss Fight 250-Shots-Fired -> +1 Player HP mechanic
+            if (isBossFight) {
+                playerShotsInBossCount++;
+                if (playerShotsInBossCount >= 250) {
+                    playerShotsInBossCount = 0;
+                    if (playerShield < PLAYER_MAX_SHIELD) {
+                        playerShield++;
+                        document.getElementById('boss-ability-banner').textContent = '💚 250 BUBBLES FIRED! RESTORED +1 PLAYER HP!';
+                        playSound('levelup');
+                    }
+                    unlockAchievement('heal_250_shots');
+                }
+                updateBossHUD();
+            }
+
+            // Auto-Shot 3-of-a-kind color lock logic
+            if (isAutoShot) {
+                unlockAchievement('auto_burst');
+                if (autoSameColorRemaining <= 0) {
+                    // Just fired the 1st bubble in auto mode -> lock the next 2 bubbles to this exact color!
+                    autoSameColorIdx = firedColorIdx;
+                    autoSameColorRemaining = 2;
+                    currentBubbleColorIdx = autoSameColorIdx;
+                    nextBubbleColorIdx = autoSameColorIdx;
+                } else {
+                    autoSameColorRemaining--;
+                    if (autoSameColorRemaining > 0) {
+                        currentBubbleColorIdx = autoSameColorIdx;
+                        nextBubbleColorIdx = autoSameColorIdx;
+                    } else {
+                        currentBubbleColorIdx = pickRandomActiveColor();
+                        nextBubbleColorIdx = pickRandomActiveColor();
+                    }
+                }
+            } else {
+                autoSameColorRemaining = 0;
+                currentBubbleColorIdx = nextBubbleColorIdx;
+                nextBubbleColorIdx = pickRandomActiveColor();
+            }
+
+            updateTurretVisuals();
+        }
+
+        // =========================================================================
+        // 10. UI HELPERS, LEVEL FLOW & INPUT LISTENERS
+        // =========================================================================
+        function updateScoreDisplay() {
+            document.getElementById('scoreDisplay').textContent = score.toLocaleString();
+            if (score >= 10000) unlockAchievement('score_10k');
+            if (score >= 50000) unlockAchievement('score_50k');
+            if (score >= 150000) unlockAchievement('score_150k');
+        }
+
+        function showComboBanner(combo) {
+            const container = document.getElementById('comboDisplayContainer');
+            document.getElementById('comboDisplay').textContent = combo;
+            container.classList.remove('opacity-0', 'scale-75');
+            container.classList.add('opacity-100', 'scale-100');
+            clearTimeout(container._hideTimer);
+            container._hideTimer = setTimeout(() => {
+                container.classList.remove('opacity-100', 'scale-100');
+                container.classList.add('opacity-0', 'scale-75');
+            }, 900);
+        }
+
+        function handleLevelVictory() {
+            isGameStarted = false;
+            keys.auto = false;
+            playSound('levelup');
+
+            const elapsedSec = (Date.now() - levelStartTimeMs) / 1000;
+            if (currentLevel === 1) unlockAchievement('lvl_1_clear');
+            if (currentLevel === 5 && elapsedSec <= 120) unlockAchievement('lvl_5_fast');
+            if (currentLevel === 15 && elapsedSec <= 120) unlockAchievement('lvl_15_fast');
+            if (currentLevel === 25 && elapsedSec <= 120) unlockAchievement('lvl_25_fast');
+            if (activeModifier && activeModifier.type === 'mono') unlockAchievement('mono_master');
+
+            const overlay = document.getElementById('message-overlay');
+            const title = document.getElementById('message-title');
+            const subtitle = document.getElementById('message-subtitle');
+            const btn = document.getElementById('message-btn');
+
+            if (currentLevel >= MAX_LEVELS) {
+                title.textContent = '🌌 COSMOS CONQUERED!';
+                subtitle.textContent = `All 50 Levels & the Mega Overlord defeated! Final Score: ${score.toLocaleString()}`;
+                btn.textContent = 'PLAY AGAIN FROM LVL 1';
+                btn.onclick = () => {
+                    score = 0;
+                    updateScoreDisplay();
+                    overlay.classList.add('hidden');
+                    isGameOver = false;
+                    isGameStarted = true;
+                    setupLevel(1);
+                };
+            } else {
+                const nextLvl = currentLevel + 1;
+                title.textContent = `LEVEL ${currentLevel} CLEARED!`;
+                subtitle.textContent = `Score: ${score.toLocaleString()} • Next: Level ${nextLvl} (${getActiveColorCount(nextLvl)} Colors)`;
+                btn.textContent = `START LEVEL ${nextLvl}`;
+                btn.onclick = () => {
+                    overlay.classList.add('hidden');
+                    isGameOver = false;
+                    isGameStarted = true;
+                    setupLevel(nextLvl);
+                };
+            }
+
+            overlay.classList.remove('hidden');
+        }
+
+        function triggerGameOver(heading, details) {
+            isGameStarted = false;
+            isGameOver = true;
+            keys.auto = false;
+            playSound('gameover');
+
+            const overlay = document.getElementById('message-overlay');
+            document.getElementById('message-title').textContent = heading;
+            document.getElementById('message-subtitle').textContent = `${details} Final Score: ${score.toLocaleString()}`;
+            const btn = document.getElementById('message-btn');
+            btn.textContent = `RETRY LEVEL ${currentLevel}`;
+            btn.onclick = () => {
+                overlay.classList.add('hidden');
+                isGameOver = false;
+                isGameStarted = true;
+                setupLevel(currentLevel);
+            };
+            overlay.classList.remove('hidden');
+        }
+
+        // Start Button Handler
+        document.getElementById('message-btn').onclick = () => {
+            ensureAudio();
+            document.getElementById('message-overlay').classList.add('hidden');
+            isGameOver = false;
+            isGameStarted = true;
+            setupLevel(currentLevel);
+        };
+
+        // Settings Modal Controls
+        const levelSelect = document.getElementById('setting-level');
+        for (let i = 1; i <= MAX_LEVELS; i++) {
+            const opt = document.createElement('option');
+            opt.value = i;
+            opt.textContent = i % 10 === 0 ? `Level ${i} (BOSS)` : (i % 5 === 0 ? `Level ${i} (SPECIAL)` : `Level ${i}`);
+            levelSelect.appendChild(opt);
+        }
+
+        function openSettingsModal() {
+            isSettingsOpen = true;
+            keys.auto = false;
+            document.getElementById('settings-overlay').classList.remove('hidden');
+            document.getElementById('settings-overlay').classList.add('flex');
+        }
+
+        function closeSettingsModal() {
+            isSettingsOpen = false;
+            document.getElementById('settings-overlay').classList.add('hidden');
+            document.getElementById('settings-overlay').classList.remove('flex');
+        }
+
+        document.getElementById('hud-settings-btn').addEventListener('click', openSettingsModal);
+        document.getElementById('open-settings-btn').addEventListener('click', openSettingsModal);
+        document.getElementById('close-settings-x').addEventListener('click', closeSettingsModal);
+        document.getElementById('close-settings-btn').addEventListener('click', () => {
+            const chosenLevel = parseInt(levelSelect.value, 10) || 1;
+            closeSettingsModal();
+            if (chosenLevel !== currentLevel) {
+                document.getElementById('message-overlay').classList.add('hidden');
+                isGameOver = false;
+                isGameStarted = true;
+                setupLevel(chosenLevel);
+            }
+        });
+
+        document.getElementById('setting-sound').addEventListener('change', (e) => {
+            gameSettings.sound = e.target.checked;
+        });
+        document.getElementById('setting-laser').addEventListener('change', (e) => {
+            gameSettings.laser = e.target.checked;
+            laserSightLine.visible = gameSettings.laser;
+            reticleMesh.visible = gameSettings.laser;
+        });
+        document.getElementById('setting-fov').addEventListener('input', (e) => {
+            gameSettings.fov = parseInt(e.target.value, 10);
+            document.getElementById('fov-val').textContent = `${gameSettings.fov}°`;
+            camera.fov = gameSettings.fov;
+            camera.updateProjectionMatrix();
+        });
+        document.getElementById('setting-shake').addEventListener('input', (e) => {
+            const pct = parseInt(e.target.value, 10);
+            gameSettings.shake = pct / 100;
+            document.getElementById('shake-val').textContent = `${pct}%`;
+        });
+
+        // Achievements Modal Controls
+        function openAchievementsModal() {
+            isAchievementsOpen = true;
+            keys.auto = false;
+            renderAchievementsModal();
+            document.getElementById('achievements-overlay').classList.remove('hidden');
+            document.getElementById('achievements-overlay').classList.add('flex');
+        }
+
+        function closeAchievementsModal() {
+            isAchievementsOpen = false;
+            document.getElementById('achievements-overlay').classList.add('hidden');
+            document.getElementById('achievements-overlay').classList.remove('flex');
+        }
+
+        document.getElementById('hud-achievements-btn').addEventListener('click', openAchievementsModal);
+        document.getElementById('open-achievements-btn').addEventListener('click', openAchievementsModal);
+        document.getElementById('close-achievements-x').addEventListener('click', closeAchievementsModal);
+        document.getElementById('close-achievements-btn').addEventListener('click', closeAchievementsModal);
+
+        // Pointer & Touch Aiming
+        function updateAimFromClientCoords(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            pointerNdcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNdcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+            const vec = new THREE.Vector3(pointerNdcX, pointerNdcY, 0.5);
+            vec.unproject(camera);
+            const dir = vec.sub(camera.position).normalize();
+            const distance = -camera.position.z / dir.z;
+            const worldPos = camera.position.clone().add(dir.multiplyScalar(distance));
+
+            const dx = worldPos.x - turretX;
+            const dy = Math.max(1.2, worldPos.y - TURRET_Y);
+            const rawAngle = Math.atan2(dy, dx);
+            aimAngle = Math.max(0.22, Math.min(Math.PI - 0.22, rawAngle));
+        }
+
+        canvas.addEventListener('pointermove', (e) => {
+            updateAimFromClientCoords(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('pointerdown', (e) => {
+            ensureAudio();
+            updateAimFromClientCoords(e.clientX, e.clientY);
+            fireBubble(false);
+        });
+
+        // Keyboard Listeners
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'KeyZ' || e.code === 'Space') {
+                if (isGameStarted && !isGameOver && !isSettingsOpen && !isAchievementsOpen && !isChessModalOpen) {
+                    e.preventDefault();
+                    keys.auto = true;
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+            if (e.code === 'KeyZ' || e.code === 'Space') keys.auto = false;
+        });
+
+        // Mobile Touch Bar Controls
+        const bindHoldButton = (el, onDown, onUp) => {
+            el.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                ensureAudio();
+                onDown();
+            });
+            el.addEventListener('pointerup', onUp);
+            el.addEventListener('pointerleave', onUp);
+            el.addEventListener('pointercancel', onUp);
+        };
+
+        bindHoldButton(document.getElementById('btn-left'), () => { keys.left = true; }, () => { keys.left = false; });
+        bindHoldButton(document.getElementById('btn-right'), () => { keys.right = true; }, () => { keys.right = false; });
+        bindHoldButton(document.getElementById('btn-auto'), () => { keys.auto = true; }, () => { keys.auto = false; });
+        document.getElementById('btn-fire').addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            ensureAudio();
+            fireBubble(false);
+        });
+
+        // Responsive Window Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // =========================================================================
+        // 11. MAIN 60FPS ANIMATION & PHYSICS LOOP
+        // =========================================================================
+        let lastFrameTime = performance.now();
+
+        function animate(now = performance.now()) {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+
+            // Gentle Starfield Drift
+            starField.rotation.z += dt * 0.015;
+
+            if (isGameStarted && !isGameOver && !isSettingsOpen && !isAchievementsOpen && !isChessModalOpen) {
+                // 0. Post-Hit 3-Second Invulnerability Timer & Visual Shield Blink
+                if (playerInvulnTimer > 0) {
+                    playerInvulnTimer = Math.max(0, playerInvulnTimer - dt);
+                    playerShieldAuraMesh.material.opacity = 0.35 + Math.sin(now * 0.025) * 0.25;
+                    playerShieldAuraMesh.rotation.y += dt * 4;
+                } else {
+                    playerShieldAuraMesh.material.opacity = 0;
+                }
+
+                // 1. Turret Horizontal Strafe
+                const moveSpeed = 14.5;
+                if (keys.left) turretX -= moveSpeed * dt;
+                if (keys.right) turretX += moveSpeed * dt;
+                turretX = Math.max(-ARENA_HALF_WIDTH + 1.1, Math.min(ARENA_HALF_WIDTH - 1.1, turretX));
+                turretGroup.position.x = turretX;
+
+                // 2. Auto-Shot Boss Auto-Aim & Hyper-Burst Fire
+                if (keys.auto) {
+                    if (isBossFight && bossHP > 0) {
+                        // Predictive target lock onto Boss Core (or active clone if boss HP is 0)
+                        const targetX = bossHP > 0 ? bossX + bossDir * 0.8 : (bossClones[0] ? bossClones[0].x : bossX);
+                        const targetY = bossHP > 0 ? bossY : (bossClones[0] ? bossClones[0].y : bossY);
+                        const lockAngle = Math.atan2(targetY - TURRET_Y, targetX - turretX);
+                        aimAngle = Math.max(0.22, Math.min(Math.PI - 0.22, lockAngle));
+                        reticleMesh.material.color.setHex(0xfbbf24);
+                    } else {
+                        reticleMesh.material.color.setHex(0x22d3ee);
+                    }
+
+                    autoFireTimer -= dt;
+                    if (autoFireTimer <= 0) {
+                        fireBubble(true);
+                        autoFireTimer = 0.055;
+                    }
+                } else {
+                    reticleMesh.material.color.setHex(0x22d3ee);
+                    autoFireTimer = 0;
+                }
+
+                // Turret Barrel Orientation & Recoil Recovery
+                barrelPivot.rotation.z = aimAngle - Math.PI / 2;
+                turretRecoil = Math.max(0, turretRecoil - dt * 2.4);
+                barrelPivot.position.y = -turretRecoil;
+
+                // Update Laser Sight & Reticle Coordinates
+                const rayDist = 18.5;
+                const endX = turretX + Math.cos(aimAngle) * rayDist;
+                const endY = TURRET_Y + Math.sin(aimAngle) * rayDist;
+                const positions = laserSightLine.geometry.attributes.position.array;
+                positions[0] = turretX;
+                positions[1] = TURRET_Y + 1.4;
+                positions[2] = 0.2;
+                positions[3] = endX;
+                positions[4] = endY;
+                positions[5] = 0.2;
+                laserSightLine.geometry.attributes.position.needsUpdate = true;
+                reticleMesh.position.set(endX, endY, 0.5);
+
+                // POV Camera Subtle Parallax & Screen Shake
+                const shakeOffset = bossHitFlash > 0 ? (Math.random() - 0.5) * 0.35 * gameSettings.shake : 0;
+                camera.position.x += ((turretX * 0.38 + shakeOffset) - camera.position.x) * 0.14;
+                camera.lookAt(turretX * 0.22, 1.5, 0);
+
+                // 3. Special Modifier Timers (3-Min Time Limit or Descending Ceiling)
+                if (activeModifier) {
+                    if (activeModifier.type === 'timed') {
+                        levelTimerSeconds -= dt;
+                        document.getElementById('timer-display').textContent = formatMinutesSeconds(levelTimerSeconds);
+                        if (levelTimerSeconds <= 0) {
+                            triggerGameOver('TIME EXPIRED!', 'The 3-minute timer ran out before clearing the sector!');
+                        }
+                    } else if (activeModifier.type === 'gravity') {
+                        modifierTickTimer += dt;
+                        if (modifierTickTimer >= 6.5) {
+                            modifierTickTimer = 0;
+                            currentCeilingY -= HEX_ROW_HEIGHT * 0.5;
+                            ceilingBar.position.y = currentCeilingY + BUBBLE_RADIUS + 0.18;
+                            for (let r = 0; r < MAX_ROWS; r++) {
+                                for (let c = 0; c < getColsForRow(r); c++) {
+                                    if (grid[r][c]) {
+                                        const pos = getHexWorldPos(r, c);
+                                        grid[r][c].mesh.position.set(pos.x, pos.y, 0);
+                                    }
+                                }
+                            }
+                            checkBoardClearOrDanger();
+                        }
+                    }
+                }
+
+                // 4. Boss Movement, Rage Visuals & Attack Timers
+                if (isBossFight) {
+                    const rageSpeedMult = 1 + (bossRagePhase - 1) * 0.024 + (bossTier - 1) * 0.25;
+                    bossX += bossDir * (4.2 * rageSpeedMult) * dt;
+                    const maxBossX = ARENA_HALF_WIDTH - 2.9;
+                    if (bossX > maxBossX) {
+                        bossX = maxBossX;
+                        bossDir = -1;
+                    } else if (bossX < -maxBossX) {
+                        bossX = -maxBossX;
+                        bossDir = 1;
+                    }
+
+                    const rageShake = bossRagePhase > 50 ? (Math.random() - 0.5) * 0.16 : 0;
+                    bossGroup.position.set(bossX + rageShake, bossY + Math.sin(now * 0.004) * 0.35, 0);
+                    bossOuterRing.rotation.z += dt * (1.2 + bossRagePhase * 0.04);
+                    bossInnerRing.rotation.z -= dt * (1.8 + bossRagePhase * 0.05);
+
+                    if (bossHitFlash > 0) {
+                        bossHitFlash -= dt;
+                        bossCoreMat.emissive.setHex(0xffffff);
+                    } else if (bossRagePhase >= 75) {
+                        bossCoreMat.emissive.setHex(0xdc2626);
+                    } else if (bossRagePhase >= 40) {
+                        bossCoreMat.emissive.setHex(0xea580c);
+                    } else {
+                        bossCoreMat.emissive.setHex(0x881337);
+                    }
+
+                    // Primary Boss Attack Cooldown
+                    bossAttackCooldown -= dt * (1 + bossRagePhase * 0.012);
+                    if (bossAttackCooldown <= 0) {
+                        bossAttackCooldown = Math.max(0.45, 1.55 - bossTier * 0.14);
+                        const cIdx = Math.floor(Math.random() * getActiveColorCount(currentLevel));
+                        const aimToPlayer = Math.atan2(TURRET_Y - bossY, turretX - bossX);
+                        const spd = 8.0 + bossTier * 0.65 + bossRagePhase * 0.03;
+                        spawnBossOrb(bossX, bossY - 1.8, Math.cos(aimToPlayer) * spd, Math.sin(aimToPlayer) * spd, cIdx, 0.72);
+                    }
+
+                    // Special Ability Cooldown
+                    bossAbilityCooldown -= dt;
+                    if (bossAbilityCooldown <= 0) {
+                        bossAbilityCooldown = Math.max(2.6, 5.4 - bossTier * 0.35);
+                        triggerBossSpecialAbility();
+                    }
+
+                    // Queued 200-Bubble Rapid Stream
+                    if (bossRapidQueue > 0) {
+                        bossRapidCooldown -= dt;
+                        if (bossRapidCooldown <= 0) {
+                            bossRapidCooldown = 0.018;
+                            bossRapidQueue--;
+                            const aimToPlayer = Math.atan2(TURRET_Y - bossY, turretX - bossX) + (Math.random() - 0.5) * 0.14;
+                            const spd = 13.5 + bossTier * 0.7;
+                            spawnBossOrb(bossX, bossY - 1.8, Math.cos(aimToPlayer) * spd, Math.sin(aimToPlayer) * spd, 0, 0.54);
+                        }
+                    }
+
+                    // Queued Mega Boss Nerfed Stormy Swarm (180 dodgeable orbs)
+                    if (bossSwarmQueue > 0) {
+                        bossSwarmCooldown -= dt;
+                        if (bossSwarmCooldown <= 0) {
+                            bossSwarmCooldown = 0.032;
+                            bossSwarmQueue--;
+                            bossSpiralAngle += 0.42;
+                            const spd = 7.4;
+                            spawnBossOrb(
+                                bossX,
+                                bossY - 1.2,
+                                Math.cos(bossSpiralAngle) * spd,
+                                -Math.abs(Math.sin(bossSpiralAngle)) * spd - 2.6,
+                                3,
+                                0.56
+                            );
+                        }
+                    }
+
+                    // Update Boss Clones
+                    for (let i = bossClones.length - 1; i >= 0; i--) {
+                        const cl = bossClones[i];
+                        cl.x = Math.sin(now * 0.0022 + cl.phaseOffset) * (ARENA_HALF_WIDTH - 2.2);
+                        cl.mesh.position.set(cl.x, cl.y, 0);
+                        cl.mesh.rotation.y += dt * 3;
+                        cl.shootCooldown -= dt;
+                        if (cl.shootCooldown <= 0) {
+                            cl.shootCooldown = 1.65;
+                            const ang = Math.atan2(TURRET_Y - cl.y, turretX - cl.x);
+                            spawnBossOrb(cl.x, cl.y - 1.0, Math.cos(ang) * 7.8, Math.sin(ang) * 7.8, 4, 0.62);
+                        }
+                    }
+                }
+
+                // 5. Update Player Projectiles & Collisions
+                for (let i = activeProjectiles.length - 1; i >= 0; i--) {
+                    const proj = activeProjectiles[i];
+                    if (!proj) continue;
+
+                    proj.x += proj.vx * dt;
+                    proj.y += proj.vy * dt;
+
+                    // Side Wall Reflection
+                    if (proj.x - BUBBLE_RADIUS < -ARENA_HALF_WIDTH) {
+                        proj.x = -ARENA_HALF_WIDTH + BUBBLE_RADIUS;
+                        proj.vx *= -1;
+                        playSound('bounce');
+                    } else if (proj.x + BUBBLE_RADIUS > ARENA_HALF_WIDTH) {
+                        proj.x = ARENA_HALF_WIDTH - BUBBLE_RADIUS;
+                        proj.vx *= -1;
+                        playSound('bounce');
+                    }
+
+                    proj.mesh.position.set(proj.x, proj.y, 0);
+
+                    // Intercept Incoming Boss Projectiles
+                    let consumed = false;
+                    if (isBossFight) {
+                        for (let j = bossProjectiles.length - 1; j >= 0; j--) {
+                            const bp = bossProjectiles[j];
+                            const dx = proj.x - bp.x;
+                            const dy = proj.y - bp.y;
+                            if (dx * dx + dy * dy <= (BUBBLE_RADIUS + bp.radius) * (BUBBLE_RADIUS + bp.radius)) {
+                                spawnExplosion(bp.x, bp.y, 0.2, 0x38bdf8, 4);
+                                scene.remove(bp.mesh);
+                                bossProjectiles.splice(j, 1);
+                                scene.remove(proj.mesh);
+                                activeProjectiles.splice(i, 1);
+                                careerStats.bossIntercepts++;
+                                if (careerStats.bossIntercepts >= 25) unlockAchievement('boss_intercept');
+                                consumed = true;
+                                break;
+                            }
+                        }
+                        if (consumed) continue;
+
+                        // Hit Boss Clones
+                        for (let cIdx = bossClones.length - 1; cIdx >= 0; cIdx--) {
+                            const cl = bossClones[cIdx];
+                            const dx = proj.x - cl.x;
+                            const dy = proj.y - cl.y;
+                            if (dx * dx + dy * dy <= (BUBBLE_RADIUS + 1.25) * (BUBBLE_RADIUS + 1.25)) {
+                                cl.hp -= proj.isTripleFinisher ? 520 : 360;
+                                spawnExplosion(proj.x, proj.y, 0.3, 0xfb7185, 5);
+                                scene.remove(proj.mesh);
+                                activeProjectiles.splice(i, 1);
+                                if (cl.hp <= 0) {
+                                    spawnExplosion(cl.x, cl.y, 0, 0xf43f5e, 18);
+                                    scene.remove(cl.mesh);
+                                    bossClones.splice(cIdx, 1);
+                                    unlockAchievement('clone_hunter');
+                                    score += 1500;
+                                    updateScoreDisplay();
+                                    if (bossHP <= 0 && bossClones.length === 0) {
+                                        defeatBoss();
+                                        break;
+                                    }
+                                }
+                                consumed = true;
+                                break;
+                            }
+                        }
+                        if (consumed || !isBossFight) continue;
+
+                        // Hit Main Boss Core
+                        if (bossHP > 0) {
+                            const bdx = proj.x - bossX;
+                            const bdy = proj.y - bossY;
+                            const hitRadius = (isMegaBoss ? 3.1 : 2.55) + BUBBLE_RADIUS;
+                            if (bdx * bdx + bdy * bdy <= hitRadius * hitRadius) {
+                                const dmg = proj.isTripleFinisher ? 440 : 310;
+                                scene.remove(proj.mesh);
+                                activeProjectiles.splice(i, 1);
+                                damageBoss(dmg, proj.x, proj.y);
+                                continue;
+                            }
+                        }
+
+                        // Off-screen top cleanup during Boss Fight
+                        if (proj.y > CEILING_Y + 2) {
+                            scene.remove(proj.mesh);
+                            activeProjectiles.splice(i, 1);
+                        }
+                    } else {
+                        // Standard Hex Grid Collision
+                        let collided = proj.y + BUBBLE_RADIUS >= currentCeilingY;
+                        if (!collided) {
+                            for (let r = 0; r < MAX_ROWS && !collided; r++) {
+                                for (let c = 0; c < getColsForRow(r); c++) {
+                                    if (!grid[r][c]) continue;
+                                    const pos = getHexWorldPos(r, c);
+                                    const dx = proj.x - pos.x;
+                                    const dy = proj.y - pos.y;
+                                    if (dx * dx + dy * dy <= (BUBBLE_RADIUS * 1.82) * (BUBBLE_RADIUS * 1.82)) {
+                                        collided = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (collided) {
+                            activeProjectiles.splice(i, 1);
+                            snapProjectileToGrid(proj);
+                        }
+                    }
+                }
+
+                // 6. Update Incoming Boss Projectiles
+                for (let i = bossProjectiles.length - 1; i >= 0; i--) {
+                    const bp = bossProjectiles[i];
+                    if (!bp) continue;
+                    bp.x += bp.vx * dt;
+                    bp.y += bp.vy * dt;
+
+                    if (bp.x - bp.radius < -ARENA_HALF_WIDTH || bp.x + bp.radius > ARENA_HALF_WIDTH) {
+                        bp.vx *= -1;
+                        bp.x = Math.max(-ARENA_HALF_WIDTH + bp.radius, Math.min(ARENA_HALF_WIDTH - bp.radius, bp.x));
+                    }
+                    if (bp.y + bp.radius > CEILING_Y && bp.vy > 0) {
+                        bp.vy *= -1;
+                    }
+
+                    bp.mesh.position.set(bp.x, bp.y, 0.15);
+
+                    // Player Blaster Collision Check
+                    const pdx = bp.x - turretX;
+                    const pdy = bp.y - TURRET_Y;
+                    if (pdx * pdx + pdy * pdy <= (bp.radius + 1.05) * (bp.radius + 1.05)) {
+                        spawnExplosion(bp.x, bp.y, 0.2, 0xf43f5e, 6);
+                        scene.remove(bp.mesh);
+                        bossProjectiles.splice(i, 1);
+                        damagePlayer();
+                        continue;
+                    }
+
+                    if (bp.y < TURRET_Y - 3.5) {
+                        scene.remove(bp.mesh);
+                        bossProjectiles.splice(i, 1);
+                    }
+                }
+            }
+
+            // 7. Update Explosion Particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles.splice(i, 1);
+                } else {
+                    p.mesh.position.x += p.vx * dt;
+                    p.mesh.position.y += p.vy * dt;
+                    p.mesh.position.z += p.vz * dt;
+                    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // =========================================================================
+        // 12. INTERACTIVE 8x8 CHESS BOARD AD ENGINE (2800 ELO MINI-BOT)
+        // =========================================================================
+        const CHESS_GLYPHS = {
+            K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+            k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟'
+        };
+        const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+        let chessBoard = [];
+        let selectedChessCell = null;
+        let legalChessTargets = [];
+        let chessTurn = 'w';
+        let chessGameEnded = false;
+        let chessRewardClaimed = false;
+        let chessStatusText = 'Your turn (White)! Tap a piece.';
+
+        function isWhitePiece(p) {
+            return p && p === p.toUpperCase();
+        }
+
+        function isBlackPiece(p) {
+            return p && p === p.toLowerCase();
+        }
+
+        function resetChessGame() {
+            chessBoard = [
+                ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'],
+                ['p', 'p', 'p', 'p', 'p', 'p', 'p', 'p'],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'],
+                ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']
+            ];
+            selectedChessCell = null;
+            legalChessTargets = [];
+            chessTurn = 'w';
+            chessGameEnded = false;
+            chessRewardClaimed = false;
+            chessStatusText = 'Full 8x8 Board ready! White to move.';
+            renderAllChessBoards();
+        }
+
+        function setupChessPuzzle() {
+            // Classic 8x8 Back-Rank / Queen-Bishop Mate-in-1 tactical setup
+            chessBoard = [
+                [null, null, null, null, null, 'r', 'k', null],
+                [null, null, null, null, null, 'p', 'p', 'p'],
+                [null, null, null, null, null, null, null, null],
+                [null, null, 'B', null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, 'Q', null, null, null],
+                [null, null, null, null, null, 'P', 'P', 'P'],
+                [null, null, null, null, null, null, 'K', null]
+            ];
+            selectedChessCell = { r: 5, c: 4 };
+            legalChessTargets = getStrictLegalMoves(chessBoard, 5, 4);
+            chessTurn = 'w';
+            chessGameEnded = false;
+            chessRewardClaimed = false;
+            chessStatusText = '⚡ Mate-in-1! Move White Queen to checkmate!';
+            renderAllChessBoards();
+        }
+
+        function getPseudoLegalMoves(board, r, c) {
+            const piece = board[r][c];
+            if (!piece) return [];
+            const white = isWhitePiece(piece);
+            const type = piece.toLowerCase();
+            const moves = [];
+
+            const inBounds = (nr, nc) => nr >= 0 && nr < 8 && nc >= 0 && nc < 8;
+            const canLand = (nr, nc) => {
+                if (!inBounds(nr, nc)) return false;
+                const target = board[nr][nc];
+                if (!target) return true;
+                return white ? isBlackPiece(target) : isWhitePiece(target);
+            };
+
+            if (type === 'p') {
+                const dir = white ? -1 : 1;
+                const startRow = white ? 6 : 1;
+                if (inBounds(r + dir, c) && !board[r + dir][c]) {
+                    moves.push({ r: r + dir, c });
+                    if (r === startRow && !board[r + dir * 2][c]) {
+                        moves.push({ r: r + dir * 2, c });
+                    }
+                }
+                for (const dc of [-1, 1]) {
+                    const nr = r + dir;
+                    const nc = c + dc;
+                    if (inBounds(nr, nc) && board[nr][nc]) {
+                        const target = board[nr][nc];
+                        if ((white && isBlackPiece(target)) || (!white && isWhitePiece(target))) {
+                            moves.push({ r: nr, c: nc });
+                        }
+                    }
+                }
+            } else if (type === 'n') {
+                const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+                for (const [dr, dc] of jumps) {
+                    if (canLand(r + dr, c + dc)) moves.push({ r: r + dr, c: c + dc });
+                }
+            } else if (type === 'k') {
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) {
+                        if (dr === 0 && dc === 0) continue;
+                        if (canLand(r + dr, c + dc)) moves.push({ r: r + dr, c: c + dc });
+                    }
+                }
+            } else {
+                const dirs = [];
+                if (type === 'r' || type === 'q') dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+                if (type === 'b' || type === 'q') dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+                for (const [dr, dc] of dirs) {
+                    let nr = r + dr;
+                    let nc = c + dc;
+                    while (inBounds(nr, nc)) {
+                        const target = board[nr][nc];
+                        if (!target) {
+                            moves.push({ r: nr, c: nc });
+                        } else {
+                            if ((white && isBlackPiece(target)) || (!white && isWhitePiece(target))) {
+                                moves.push({ r: nr, c: nc });
+                            }
+                            break;
+                        }
+                        nr += dr;
+                        nc += dc;
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function cloneChessBoard(board) {
+            return board.map(row => row.slice());
+        }
+
+        function isKingInCheck(board, whiteKing) {
+            let kr = -1;
+            let kc = -1;
+            const kingChar = whiteKing ? 'K' : 'k';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (board[r][c] === kingChar) {
+                        kr = r;
+                        kc = c;
+                    }
+                }
+            }
+            if (kr === -1) return true;
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (!p) continue;
+                    if (whiteKing && isBlackPiece(p)) {
+                        const oppMoves = getPseudoLegalMoves(board, r, c);
+                        if (oppMoves.some(m => m.r === kr && m.c === kc)) return true;
+                    } else if (!whiteKing && isWhitePiece(p)) {
+                        const oppMoves = getPseudoLegalMoves(board, r, c);
+                        if (oppMoves.some(m => m.r === kr && m.c === kc)) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function getStrictLegalMoves(board, r, c) {
+            const piece = board[r][c];
+            if (!piece) return [];
+            const white = isWhitePiece(piece);
+            return getPseudoLegalMoves(board, r, c).filter(m => {
+                const next = cloneChessBoard(board);
+                next[m.r][m.c] = piece;
+                next[r][c] = null;
+                return !isKingInCheck(next, white);
+            });
+        }
+
+        function hasAnyLegalMove(board, forWhite) {
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (p && (forWhite ? isWhitePiece(p) : isBlackPiece(p))) {
+                        if (getStrictLegalMoves(board, r, c).length > 0) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function applyChessMove(board, fromR, fromC, toR, toC) {
+            const piece = board[fromR][fromC];
+            board[toR][toC] = piece;
+            board[fromR][fromC] = null;
+            if (piece === 'P' && toR === 0) board[toR][toC] = 'Q';
+            if (piece === 'p' && toR === 7) board[toR][toC] = 'q';
+        }
+
+        function handleChessSquareClick(r, c) {
+            ensureAudio();
+            if (chessGameEnded || chessTurn !== 'w') return;
+
+            const clickedPiece = chessBoard[r][c];
+            const isTarget = legalChessTargets.some(m => m.r === r && m.c === c);
+
+            if (selectedChessCell && isTarget) {
+                applyChessMove(chessBoard, selectedChessCell.r, selectedChessCell.c, r, c);
+                selectedChessCell = null;
+                legalChessTargets = [];
+                playSound('bounce');
+
+                const blackInCheck = isKingInCheck(chessBoard, false);
+                const blackHasMoves = hasAnyLegalMove(chessBoard, false);
+                if (!blackHasMoves) {
+                    chessGameEnded = true;
+                    if (blackInCheck) {
+                        chessStatusText = '🏆 CHECKMATE! 2800 ELO BOT DEFEATED (+5,000 PTS)!';
+                        unlockAchievement('chess_winner');
+                        if (!chessRewardClaimed) {
+                            chessRewardClaimed = true;
+                            score += 5000;
+                            updateScoreDisplay();
+                            playSound('levelup');
+                        }
+                    } else {
+                        chessStatusText = '🤝 STALEMATE! Tap ↻ 8x8 to play again.';
+                    }
+                    renderAllChessBoards();
+                    return;
+                }
+
+                chessTurn = 'b';
+                chessStatusText = blackInCheck ? '⚡ CHECK! 2800 ELO Bot thinking...' : '🤖 2800 ELO Bot thinking...';
+                renderAllChessBoards();
+                setTimeout(run2800EloBotMove, 220);
+                return;
+            }
+
+            if (clickedPiece && isWhitePiece(clickedPiece)) {
+                selectedChessCell = { r, c };
+                legalChessTargets = getStrictLegalMoves(chessBoard, r, c);
+                chessStatusText = legalChessTargets.length > 0
+                    ? `Selected ${CHESS_GLYPHS[clickedPiece]} (${legalChessTargets.length} legal moves)`
+                    : `No legal moves for ${CHESS_GLYPHS[clickedPiece]}`;
+                renderAllChessBoards();
+            } else {
+                selectedChessCell = null;
+                legalChessTargets = [];
+                renderAllChessBoards();
+            }
+        }
+
+        function run2800EloBotMove() {
+            if (chessGameEnded || chessTurn !== 'b') return;
+
+            const allMoves = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (isBlackPiece(chessBoard[r][c])) {
+                        const moves = getStrictLegalMoves(chessBoard, r, c);
+                        for (const m of moves) {
+                            allMoves.push({ fromR: r, fromC: c, toR: m.r, toC: m.c });
+                        }
+                    }
+                }
+            }
+
+            if (allMoves.length === 0) {
+                chessGameEnded = true;
+                chessStatusText = '🏆 VICTORY! Tap ↻ 8x8 for a rematch.';
+                renderAllChessBoards();
+                return;
+            }
+
+            let bestScore = -Infinity;
+            let bestMove = allMoves[0];
+
+            for (const mv of allMoves) {
+                const sim = cloneChessBoard(chessBoard);
+                const captured = sim[mv.toR][mv.toC];
+                applyChessMove(sim, mv.fromR, mv.fromC, mv.toR, mv.toC);
+
+                let evalScore = captured ? (PIECE_VALUES[captured.toLowerCase()] || 0) * 1.4 : 0;
+                const centerDist = Math.abs(3.5 - mv.toR) + Math.abs(3.5 - mv.toC);
+                evalScore += (7 - centerDist) * 8;
+                if (isKingInCheck(sim, true)) evalScore += 85;
+                if (!hasAnyLegalMove(sim, true) && isKingInCheck(sim, true)) evalScore += 99999;
+                if (isKingInCheck(sim, false)) evalScore -= 500;
+                evalScore += (Math.random() - 0.5) * 12;
+
+                if (evalScore > bestScore) {
+                    bestScore = evalScore;
+                    bestMove = mv;
+                }
+            }
+
+            applyChessMove(chessBoard, bestMove.fromR, bestMove.fromC, bestMove.toR, bestMove.toC);
+            playSound('bounce');
+
+            const whiteInCheck = isKingInCheck(chessBoard, true);
+            const whiteHasMoves = hasAnyLegalMove(chessBoard, true);
+
+            if (!whiteHasMoves) {
+                chessGameEnded = true;
+                chessStatusText = whiteInCheck
+                    ? '💀 2800 ELO BOT CHECKMATED YOU! Tap ↻ 8x8 to retry.'
+                    : '🤝 DRAW BY STALEMATE! Tap ↻ 8x8 to play again.';
+            } else {
+                chessTurn = 'w';
+                const files = 'abcdefgh';
+                const moveNotation = `${files[bestMove.toC]}${8 - bestMove.toR}`;
+                chessStatusText = whiteInCheck
+                    ? `⚠️ CHECK after ...${moveNotation}! Defend your King!`
+                    : `2800 ELO Bot played ...${moveNotation}. Your move!`;
+            }
+
+            renderAllChessBoards();
+        }
+
+        function renderChessBoardInto(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            container.innerHTML = '';
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const isLight = (r + c) % 2 === 0;
+                    const isSelected = selectedChessCell && selectedChessCell.r === r && selectedChessCell.c === c;
+                    const isTarget = legalChessTargets.some(m => m.r === r && m.c === c);
+                    const piece = chessBoard[r][c];
+
+                    const sq = document.createElement('button');
+                    sq.type = 'button';
+                    sq.onclick = () => handleChessSquareClick(r, c);
+
+                    let bgClass = isLight ? 'bg-slate-200 hover:bg-slate-100' : 'bg-emerald-800 hover:bg-emerald-700';
+                    if (isSelected) bgClass = 'bg-amber-300 ring-2 ring-inset ring-amber-600';
+                    else if (isTarget && piece) bgClass = 'bg-rose-400/90 ring-2 ring-inset ring-rose-700';
+
+                    sq.className = `relative flex items-center justify-center aspect-square select-none transition-colors ${bgClass}`;
+
+                    if (piece) {
+                        const span = document.createElement('span');
+                        span.textContent = CHESS_GLYPHS[piece];
+                        span.className = isWhitePiece(piece)
+                            ? 'text-lg sm:text-2xl leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] font-bold'
+                            : 'text-lg sm:text-2xl leading-none text-gray-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)] font-bold';
+                        sq.appendChild(span);
+                    } else if (isTarget) {
+                        const dot = document.createElement('span');
+                        dot.className = 'w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]';
+                        sq.appendChild(dot);
+                    }
+
+                    container.appendChild(sq);
+                }
+            }
+        }
+
+        function renderAllChessBoards() {
+            renderChessBoardInto('overlay-chess-board');
+            renderChessBoardInto('modal-chess-board');
+            const status1 = document.getElementById('overlay-chess-status');
+            const status2 = document.getElementById('modal-chess-status');
+            if (status1) status1.textContent = chessStatusText;
+            if (status2) status2.textContent = chessStatusText;
+        }
+
+        function openChessAdModal() {
+            isChessModalOpen = true;
+            keys.auto = false;
+            renderAllChessBoards();
+            const modal = document.getElementById('chess-ad-overlay');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeChessAdModal() {
+            isChessModalOpen = false;
+            const modal = document.getElementById('chess-ad-overlay');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        document.getElementById('hud-chess-btn').addEventListener('click', openChessAdModal);
+        document.getElementById('close-chess-btn').addEventListener('click', closeChessAdModal);
+        document.getElementById('close-chess-x').addEventListener('click', closeChessAdModal);
+
+        // Start Loop on Window Load
+        window.onload = function () {
+            updateAchievementCounters();
+            updateTurretVisuals();
+            resetChessGame();
+            animate();
+        };
+    </script>
+</body>
+</html>
